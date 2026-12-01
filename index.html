@@ -125,7 +125,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" media="print" onload="this.media='all'" referrerpolicy="no-referrer">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" referrerpolicy="no-referrer"></noscript>
     
-   <link rel="stylesheet" href="./styles.css?v=35">
+   <link rel="stylesheet" href="./styles.css?v=36">
 </head>
 
 <body data-theme="light">
@@ -1411,11 +1411,11 @@
                         </div>
                     </details>
 
-                    <!-- 1. POSITION & VIDEO HOCHLADEN -->
+<!-- 1. POSITION & VIDEO HOCHLADEN (0 € – KEIN TOKEN, KEIN API-KEY) -->
                     <details class="vm-acc" id="vmAccUpload" open>
                         <summary>
                             <span><i class="fa-solid fa-cloud-arrow-up"></i> 1. Position &amp; Video hochladen</span>
-                            <span id="vmUploadProviderBadge" class="vm-acc-pill">RED Cloud Gratis</span>
+                            <span id="vmUploadProviderBadge" class="vm-acc-pill" style="color:var(--green-accent);">Direkt Online (0 €)</span>
                         </summary>
                         <div class="vm-acc-body">
                             <div class="vm-placement-spotlight">
@@ -1433,70 +1433,48 @@
                                 </select>
                             </div>
 
-                            <details class="vm-acc vm-acc-sub" id="vmFreeUploadCfgDetails">
+                            <div class="form-group" style="margin-bottom:8px;">
+                                <label>Video direkt von Festplatte / Handy hochladen (bis 35 MB – sofort online für alle Geräte)</label>
+                                <label class="noble-file-upload" style="margin-top:0;">
+                                    <input type="file" id="vmFileInput" accept="video/*,.mp4,.mov,.webm,.m4v" onchange="window.handlePromoVideoFileSelect(this)">
+                                    <span class="noble-file-trigger" id="vmFileLabel" style="border-color:rgba(22,163,74,0.55);"><i class="fa-solid fa-cloud-arrow-up" style="color:#16a34a;"></i> Video von Festplatte / Handy auswählen &amp; sofort online speichern</span>
+                                </label>
+                            </div>
+
+                            <label class="noble-checkbox-label" style="margin:2px 0 10px; display:inline-flex; font-size:11.5px;">
+                                <input type="checkbox" id="vmAutoPublishAfterUpload" checked>
+                                <span class="noble-checkbox-box"></span> Nach dem Hochladen sofort live auf der Website anzeigen
+                            </label>
+
+                            <div id="vmDetectedMetaBox" class="vm-detected-meta" style="display:none;"></div>
+
+                            <div id="vmUploadErrorActions" class="vm-upload-err-box" style="display:none;">
+                                <div id="vmUploadErrorText" style="font-size:11px; line-height:1.45; margin-bottom:7px;"></div>
+                                <button type="button" class="admin-pro-btn admin-pro-btn-primary admin-pro-btn-sm" style="width:100%; justify-content:center;" onclick="window.retryLastVideoUpload()"><i class="fa-solid fa-rotate-right"></i> Erneut versuchen</button>
+                            </div>
+
+                            <div id="vmUploadProgressWrap" class="vm-upload-progress" style="display:none;">
+                                <div class="vm-upload-progress-head">
+                                    <span id="vmUploadStatusTxt">Wird online gespeichert...</span>
+                                    <strong id="vmUploadPctTxt">0%</strong>
+                                </div>
+                                <div class="vm-upload-bar-track"><div id="vmUploadBarFill" class="vm-upload-bar-fill"></div></div>
+                            </div>
+
+                            <details class="vm-acc vm-acc-sub" style="margin-bottom:0;">
                                 <summary>
-                                    <span><i class="fa-solid fa-gear"></i> Upload-Speicher (Standard: RED Cloud 0 €)</span>
-                                    <span class="vm-acc-pill">Aktiv</span>
+                                    <span><i class="fa-solid fa-link"></i> Erweitert: Manueller Pfad / Link (z.B. ./werbevideo-2.mp4)</span>
+                                    <span class="vm-acc-pill">Optional</span>
                                 </summary>
                                 <div class="vm-acc-body">
-                                    <div class="form-group" style="margin-bottom:8px;">
-                                        <label>Speicher-Modus (alle 0 €)</label>
-                                        <select id="vmUploadProvider" class="form-control" onchange="window.toggleFreeUploadProviderFields(); window.saveFreeUploadSettings(true);">
-                                            <option value="firebase-free" selected>⚡ RED Cloud Gratis (Empfohlen – 0 €, sofort ohne Einrichtung, bis 20 MB)</option>
-                                            <option value="cloudinary">☁️ Cloudinary Free (optional für 20–100 MB Videos)</option>
-                                            <option value="github">🐙 GitHub Direkt-Upload (optional bis 25 MB)</option>
-                                        </select>
-                                    </div>
-
-                                    <div id="vmCfgFirebaseFreeWrap" style="font-size:11px; color:var(--green-accent); background:rgba(22,163,74,0.1); border:1px solid rgba(22,163,74,0.35); border-radius:9px; padding:8px 10px; margin-bottom:8px; line-height:1.45;">
-                                        <strong>✅ Sofort einsatzbereit (0 € &amp; ohne API-Key):</strong> Videos bis <strong>20 MB</strong> werden automatisch in deiner kostenlosen RED-Datenbank gespeichert und laufen sofort auf allen Handys &amp; PCs.
-                                    </div>
-
-                                    <div id="vmCfgCloudinaryWrap" style="display:none;">
-                                        <div class="form-row" style="margin-bottom:6px;">
-                                            <div class="form-group" style="margin-bottom:0;">
-                                                <label>Cloudinary Cloud-Name (NICHT API-Key!) *</label>
-                                                <input type="text" id="vmCloudName" class="form-control" placeholder="z.B. dxyz12345" oninput="window.saveFreeUploadSettings(true)">
-                                            </div>
-                                            <div class="form-group" style="margin-bottom:0;">
-                                                <label>Unsigned Upload-Preset *</label>
-                                                <input type="text" id="vmCloudPreset" class="form-control" placeholder="z.B. red_videos" oninput="window.saveFreeUploadSettings(true)">
-                                            </div>
-                                        </div>
-                                        <div class="vm-cloud-hint">
-                                            <strong>Gegen „Unknown API key“:</strong><br>
-                                            1) <strong>Cloud-Name</strong> steht oben im Cloudinary-Dashboard (kein API-Key).<br>
-                                            2) Unter <em>Settings → Upload → Upload presets</em> dein Preset auf <strong>Unsigned</strong> stellen.
-                                        </div>
-                                    </div>
-
-                                    <div id="vmCfgGithubWrap" style="display:none;">
-                                        <div class="form-row" style="margin-bottom:6px;">
-                                            <div class="form-group" style="margin-bottom:0;">
-                                                <label>GitHub Benutzer / Repo *</label>
-                                                <input type="text" id="vmGhRepo" class="form-control" placeholder="Tamer61tr/dein-repo-name" oninput="window.saveFreeUploadSettings(true)">
-                                            </div>
-                                            <div class="form-group" style="margin-bottom:0;">
-                                                <label>Branch</label>
-                                                <input type="text" id="vmGhBranch" class="form-control" value="main" oninput="window.saveFreeUploadSettings(true)">
-                                            </div>
-                                        </div>
-                                        <div class="form-group" style="margin-bottom:6px;">
-                                            <label>GitHub Token (nur lokal gespeichert) *</label>
-                                            <input type="password" id="vmGhToken" class="form-control" placeholder="github_pat_... oder ghp_..." oninput="window.saveFreeUploadSettings(true)">
-                                        </div>
-                                    </div>
-
-                                    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
-                                        <button type="button" class="admin-pro-btn admin-pro-btn-secondary admin-pro-btn-sm" style="flex:1; justify-content:center;" onclick="window.testFreeUploadConnection()">
-                                            <i class="fa-solid fa-plug-circle-check"></i> Verbindung testen
-                                        </button>
-                                        <button type="button" class="admin-pro-btn admin-pro-btn-primary admin-pro-btn-sm" style="flex:1; justify-content:center;" onclick="window.saveFreeUploadSettings(false)">
-                                            <i class="fa-solid fa-check"></i> Speichern
-                                        </button>
+                                    <div class="form-group" style="margin-bottom:0;">
+                                        <label>Video-URL / Dateipfad</label>
+                                        <input type="text" id="vmUrl" class="form-control" placeholder="./werbevideo-1.mp4 oder wird automatisch gefüllt" oninput="window.onVideoStudioFieldChange(false)">
                                     </div>
                                 </div>
                             </details>
+                        </div>
+                    </details>
 
                             <div class="form-group" style="margin-bottom:8px;">
                                 <label>Video für diesen Tab hochladen (MP4 / MOV / WebM)</label>
@@ -4494,8 +4472,8 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/de.js" defer></script>
 
-<script src="./app.js?v=35" defer></script>
-    <script type="module" src="./firebase-app.js?v=35"></script>
+<script src="./app.js?v=36" defer></script>
+    <script type="module" src="./firebase-app.js?v=36"></script>
 
 </body>
 </html>

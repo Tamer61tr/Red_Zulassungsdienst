@@ -7510,38 +7510,46 @@ window.rvpBindDirectTap = function(el, onTap) {
             return arr;
         };
 
-window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
-            const dbReady = await window.rvpWaitForFirebase(7000);
+// Kostenloser Online-Upload (0 €, KEIN Token, bis 35 MB, sofort auf ALLEN Geräten abspielbar!)
+        window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
+            const dbReady = await window.rvpWaitForFirebase(8000);
             if (!dbReady || !window.firebaseSetDoc || !window.firebaseDoc) {
-                throw new Error('Datenbank nicht bereit – bitte Seite neu laden (Strg+F5) oder Datei wie Video 1 als ./werbevideo-2.mp4 in GitHub ablegen.');
+                throw new Error('Datenbank-Verbindung lädt noch – bitte Seite einmal neu laden (F5) und erneut wählen.');
             }
-            if (fileOrBlob.size > 20 * 1024 * 1024) {
-                throw new Error('Video ist größer als 20 MB. Für Videos über 20 MB bitte direkt als ./werbevideo-2.mp4 auf GitHub hochladen oder Cloudinary Free nutzen.');
+            if (fileOrBlob.size > 35 * 1024 * 1024) {
+                throw new Error('Dieses Video ist größer als 35 MB. Bitte kurz unter 35 MB kürzen/komprimieren (oder direkt als MP4 auf GitHub ablegen).');
             }
 
             const buf = await fileOrBlob.arrayBuffer();
             const bytes = new Uint8Array(buf);
-            const CHUNK_RAW = 320 * 1024; // ~437 KB Base64 -> sicher unter 1 MB Firestore-Grenze
+            const CHUNK_RAW = 240 * 1024; // ~328 KB Base64 pro Paket -> extrem stabil & schnell
             const totalChunks = Math.max(1, Math.ceil(bytes.length / CHUNK_RAW));
             const vidKey = 'v_' + Date.now() + '_' + Math.floor(Math.random() * 9000 + 1000);
             const fsUrl = 'fs://' + vidKey;
             const mimeType = fileOrBlob.type || 'video/mp4';
 
+            const writeChunkWithRetry = async (idx, b64) => {
+                const ref = window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_${idx}`);
+                try {
+                    await window.firebaseSetDoc(ref, { d: b64, i: idx, k: vidKey });
+                } catch (firstErr) {
+                    await new Promise(r => setTimeout(r, 450));
+                    await window.firebaseSetDoc(ref, { d: b64, i: idx, k: vidKey });
+                }
+            };
+
             let done = 0;
-            const BATCH = 3;
+            const BATCH = 2;
             for (let start = 0; start < totalChunks; start += BATCH) {
                 const jobs = [];
                 for (let i = start; i < Math.min(totalChunks, start + BATCH); i++) {
                     const slice = bytes.subarray(i * CHUNK_RAW, Math.min(bytes.length, (i + 1) * CHUNK_RAW));
                     const b64 = window.rvpBytesToBase64(slice);
                     jobs.push(
-                        window.firebaseSetDoc(
-                            window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_${i}`),
-                            { d: b64, i, k: vidKey }
-                        ).then(() => {
+                        writeChunkWithRetry(i, b64).then(() => {
                             done++;
                             if (typeof onProgress === 'function') {
-                                const pct = Math.min(94, Math.round((done / totalChunks) * 94));
+                                const pct = Math.min(95, Math.round((done / totalChunks) * 95));
                                 onProgress(pct, Math.min(bytes.length, done * CHUNK_RAW), bytes.length);
                             }
                         })
@@ -7597,6 +7605,56 @@ window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
             if (!str.startsWith('fs://') && !str.startsWith('idb://')) return str;
 
             if (window._rvpBlobUrlCache[str]) return window._rvpBlobUrlCache[str];
+
+            const cachedBlob = await window.rvpGetBlobFromIdb(str);
+            if (cachedBlob) {
+                const objUrl = URL.createObjectURL(cachedBlob);
+                window._rvpBlobUrlCache[str] = objUrl;
+                return objUrl;
+            }
+
+            if (str.startsWith('idb://')) return '';
+            if (window._rvpFetchPromises[str]) return window._rvpFetchPromises[str];
+
+            window._rvpFetchPromises[str] = (async () => {
+                try {
+                    const dbReady = await window.rvpWaitForFirebase(8000);
+                    if (!dbReady) return '';
+                    const vidKey = str.slice(5);
+                    const mSnap = await window.firebaseGetDoc(window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_meta`));
+                    if (!mSnap.exists()) return '';
+                    const meta = mSnap.data();
+                    const count = Number(meta.count) || 0;
+                    if (count <= 0) return '';
+
+                    const parts = new Array(count);
+                    const READ_BATCH = 6;
+                    for (let start = 0; start < count; start += READ_BATCH) {
+                        const sliceJobs = [];
+                        for (let i = start; i < Math.min(count, start + READ_BATCH); i++) {
+                            sliceJobs.push(
+                                window.firebaseGetDoc(window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_${i}`))
+                                    .then((s) => {
+                                        if (!s.exists() || !s.data().d) throw new Error('Chunk fehlt');
+                                        parts[i] = window.rvpBase64ToBytes(s.data().d);
+                                    })
+                            );
+                        }
+                        await Promise.all(sliceJobs);
+                    }
+
+                    const fullBlob = new Blob(parts, { type: meta.mimeType || 'video/mp4' });
+                    return await window.rvpPutBlobInIdb(str, fullBlob);
+                } catch (e) {
+                    console.error('RED Cloud Video Laden Fehler:', e);
+                    return '';
+                } finally {
+                    delete window._rvpFetchPromises[str];
+                }
+            })();
+
+            return window._rvpFetchPromises[str];
+        };
 
             // 1. Erst schnellen lokalen Cache prüfen
             const cachedBlob = await window.rvpGetBlobFromIdb(str);
@@ -7924,7 +7982,7 @@ window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
                 zoneGroups[entry.zone].push(entry);
             });
 
-            const autoStartGlobal = cfg.autoplayMode !== 'manual';
+const autoStartGlobal = cfg.autoplayMode !== 'manual';
             const eyebrow = cfg.sectionEyebrow || 'RED Berlin in Aktion';
             const multiMode = cfg.multiMode || 'grid';
             const activePlayersToInit = [];
@@ -7933,7 +7991,7 @@ window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
                 const host = window.getOrCreateVideoZoneHost(zoneKey);
                 if (!host) return;
 
-                // Einzelnes Video ODER Playlist-Modus für diese Zone (identische Mechanik wie Video 1!)
+                // Einzelnes Video ODER Playlist-Modus -> identische Mechanik wie Video 1
                 if (entries.length === 1 || multiMode === 'playlist') {
                     const activeId = window.zonePlaylistActiveId[zoneKey];
                     const chosen = entries.find(e => e.item.id === activeId) || entries[0];
@@ -8740,279 +8798,92 @@ window.inspectVideoFileMetadata = function(fileOrUrl) {
             });
         };
 
-// --- KOSTENLOSER MB-UPLOAD V30 (CLOUDINARY FIX + VERBINDUNGSTEST + GITHUB + SOFORT-LOKAL) ---
-        window.normalizeCloudinaryCloudName = function(raw) {
-            let s = String(raw || '').trim();
-            if (!s) return '';
-            // Falls jemand die komplette CLOUDINARY_URL (cloudinary://key:sec@cloudname) einfügt:
-            if (s.includes('@')) s = s.split('@').pop();
-            // Falls jemand eine URL (https://res.cloudinary.com/cloudname/...) einfügt:
-            const urlMatch = s.match(/res\.cloudinary\.com\/([^\/\s?#]+)/i);
-            if (urlMatch) s = urlMatch[1];
-            return s.replace(/[^a-zA-Z0-9_-]/g, '').toLowerCase();
-        };
-
-        window.getFreeUploadSettings = function() {
-            const saved = JSON.parse(localStorage.getItem('red_free_video_upload_cfg_v2') || 'null') || {};
-            const liveProv = document.getElementById('vmUploadProvider')?.value;
-            const liveCloud = document.getElementById('vmCloudName')?.value;
-            const livePreset = document.getElementById('vmCloudPreset')?.value;
-            const liveRepo = document.getElementById('vmGhRepo')?.value;
-            const liveBranch = document.getElementById('vmGhBranch')?.value;
-            const liveToken = document.getElementById('vmGhToken')?.value;
-
-            return {
-                provider: liveProv || saved.provider || 'firebase-free',
-                cloudName: window.normalizeCloudinaryCloudName(liveCloud !== undefined && liveCloud !== '' ? liveCloud : saved.cloudName),
-                cloudPreset: String(livePreset !== undefined && livePreset !== '' ? livePreset : (saved.cloudPreset || '')).trim(),
-                ghRepo: String(liveRepo !== undefined && liveRepo !== '' ? liveRepo : (saved.ghRepo || '')).trim(),
-                ghBranch: String(liveBranch !== undefined && liveBranch !== '' ? liveBranch : (saved.ghBranch || 'main')).trim() || 'main',
-                ghToken: String(liveToken !== undefined && liveToken !== '' ? liveToken : (saved.ghToken || '')).trim()
-            };
-        };
-
-        window.toggleFreeUploadProviderFields = function() {
-            const p = document.getElementById('vmUploadProvider')?.value || 'firebase-free';
-            const fWrap = document.getElementById('vmCfgFirebaseFreeWrap');
-            const cWrap = document.getElementById('vmCfgCloudinaryWrap');
-            const gWrap = document.getElementById('vmCfgGithubWrap');
-            const badge = document.getElementById('vmUploadProviderBadge');
-            if (fWrap) fWrap.style.display = p === 'firebase-free' ? 'block' : 'none';
-            if (cWrap) cWrap.style.display = p === 'cloudinary' ? 'block' : 'none';
-            if (gWrap) gWrap.style.display = p === 'github' ? 'block' : 'none';
-            if (badge) badge.innerText = p === 'cloudinary' ? 'Cloudinary Free' : (p === 'github' ? 'GitHub Repo' : 'RED Cloud Gratis');
-        };
-
-        window.loadFreeUploadSettingsIntoForm = function() {
-            const saved = JSON.parse(localStorage.getItem('red_free_video_upload_cfg_v2') || 'null') || {};
-            const setV = (id, v) => { const el = document.getElementById(id); if (el) el.value = v || ''; };
-            setV('vmUploadProvider', saved.provider || 'firebase-free');
-            setV('vmCloudName', saved.cloudName || '');
-            setV('vmCloudPreset', saved.cloudPreset || '');
-            setV('vmGhRepo', saved.ghRepo || '');
-            setV('vmGhBranch', saved.ghBranch || 'main');
-            setV('vmGhToken', saved.ghToken || '');
-            window.toggleFreeUploadProviderFields();
-        };
-
-        window.saveFreeUploadSettings = function(silent = false) {
-            const rawCloud = document.getElementById('vmCloudName')?.value || '';
-            const cleanCloud = window.normalizeCloudinaryCloudName(rawCloud);
-            if (cleanCloud && rawCloud !== cleanCloud && document.getElementById('vmCloudName')) {
-                document.getElementById('vmCloudName').value = cleanCloud;
-            }
-            const cfg = {
-                provider: document.getElementById('vmUploadProvider')?.value || 'firebase-free',
-                cloudName: cleanCloud,
-                cloudPreset: (document.getElementById('vmCloudPreset')?.value || '').trim(),
-                ghRepo: (document.getElementById('vmGhRepo')?.value || '').trim(),
-                ghBranch: (document.getElementById('vmGhBranch')?.value || 'main').trim() || 'main',
-                ghToken: (document.getElementById('vmGhToken')?.value || '').trim()
-            };
-            localStorage.setItem('red_free_video_upload_cfg_v2', JSON.stringify(cfg));
-            window.toggleFreeUploadProviderFields();
-            if (!silent) {
-                const det = document.getElementById('vmFreeUploadCfgDetails');
-                if (det) det.open = false;
-                window.showToast('Upload-Speicher gespeichert!', 'success');
-            }
-        };
-
-        window.explainUploadErrorDE = function(rawMsg) {
-            const m = String(rawMsg || '');
-            if (/unknown api key/i.test(m) || /api_key/i.test(m)) {
-                return 'Cloudinary meldet „Unknown API key“: Bitte prüfe zwei Dinge: 1) Im Feld „Cloud-Name“ darf NICHT dein API-Key stehen, sondern dein Cloud-Name vom Dashboard. 2) Dein Upload-Preset muss in Cloudinary unter Settings → Upload → Upload presets auf „Unsigned“ stehen!';
-            }
-            if (/unsigned/i.test(m) || /whitelist/i.test(m)) {
-                return 'Dein Cloudinary Upload-Preset steht noch auf „Signed“. Bitte in Cloudinary unter Settings → Upload → Upload presets auf „Unsigned“ umstellen und speichern!';
-            }
-            if (/upload preset not found/i.test(m) || /preset/i.test(m)) {
-                return 'Das Cloudinary Upload-Preset wurde nicht gefunden – bitte exakte Schreibweise (Groß-/Kleinschreibung) prüfen.';
-            }
-            if (/cloud_name/i.test(m) || /invalid cloud/i.test(m)) {
-                return 'Der Cloudinary Cloud-Name stimmt nicht – bitte direkt vom Cloudinary-Dashboard kopieren.';
-            }
-            return m || 'Upload fehlgeschlagen.';
-        };
-
-        window.testFreeUploadConnection = async function() {
-            const cfg = window.getFreeUploadSettings();
-            if (cfg.provider === 'firebase-free') {
-                window.showToast('✅ RED Cloud Gratis (0 €, bis 20 MB) ist sofort aktiv – kein API-Key nötig!', 'success');
-                return;
-            }
-            if (cfg.provider === 'github') {
-                if (!cfg.ghRepo || !cfg.ghToken) {
-                    window.showToast('Bitte GitHub Repo und Token eintragen.', 'error');
-                    return;
-                }
-                try {
-                    const r = await fetch(`https://api.github.com/repos/${cfg.ghRepo}`, {
-                        headers: { Authorization: `Bearer ${cfg.ghToken}`, Accept: 'application/vnd.github+json' }
-                    });
-                    if (r.ok) window.showToast('✅ GitHub-Verbindung erfolgreich!', 'success');
-                    else window.showToast(`GitHub Fehler (${r.status}): Repo-Name oder Token prüfen.`, 'error');
-                } catch (e) {
-                    window.showToast('GitHub nicht erreichbar.', 'error');
-                }
-                return;
-            }
-
-            if (!cfg.cloudName || !cfg.cloudPreset) {
-                window.showToast('Bitte Cloud-Name und Unsigned Upload-Preset eintragen.', 'error');
-                return;
-            }
-            if (/^\d{8,}$/.test(cfg.cloudName)) {
-                window.showToast('Im Feld „Cloud-Name“ steht eine Zahl (API-Key)! Bitte den echten Cloud-Name (z.B. dxyz123) eintragen.', 'error');
-                return;
-            }
-
-            // Winziger 1x1-Test-Upload prüft Cloud-Name + Unsigned-Preset in 1 Sekunde
-            try {
-                const tinyPng = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
-                const fd = new FormData();
-                fd.append('file', tinyPng);
-                fd.append('upload_preset', cfg.cloudPreset);
-                const resp = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/image/upload`, { method: 'POST', body: fd });
-                const data = await resp.json().catch(() => ({}));
-                if (resp.ok && data.secure_url) {
-                    window.saveFreeUploadSettings(true);
-                    window.showToast('✅ Cloudinary perfekt verbunden! Video-Upload bis 100 MB ist bereit.', 'success');
-                } else {
-                    window.showToast(window.explainUploadErrorDE(data.error?.message || `Fehler ${resp.status}`), 'error');
-                }
-            } catch (e) {
-                window.showToast('Netzwerkfehler beim Cloudinary-Test.', 'error');
-            }
-        };
-
-        window.buildCloudinaryAutoTiers = function(secureUrl, meta) {
-            if (!secureUrl || !secureUrl.includes('/video/upload/')) return null;
-            const makeVariant = (transform) => secureUrl.replace('/video/upload/', `/video/upload/${transform}/`);
-            const minSide = Math.min(meta?.width || 1080, meta?.height || 1920);
-            const maxSide = Math.max(meta?.width || 1080, meta?.height || 1920);
-            return {
-                '4k': (minSide >= 2100 || maxSide >= 3800) ? secureUrl : '',
-                '1080': (minSide >= 1020 || maxSide >= 1880) ? makeVariant('c_limit,w_1920,h_1920,q_auto:good,f_mp4') : '',
-                '720': (minSide >= 680 || maxSide >= 1220) ? makeVariant('c_limit,w_1280,h_1280,q_auto:good,f_mp4') : secureUrl,
-                '480': makeVariant('c_limit,w_854,h_854,q_auto:eco,f_mp4')
-            };
+// --- DIREKTER ONLINE-UPLOAD V36 (0 € – KEIN TOKEN, KEIN API-KEY, SOFORT AUF ALLEN GERÄTEN) ---
+        window.loadFreeUploadSettingsIntoForm = function() {};
+        window.toggleFreeUploadProviderFields = function() {};
+        window.saveFreeUploadSettings = function() {};
+        window.testFreeUploadConnection = function() {
+            window.showToast('✅ Direkter Online-Upload (0 €, ohne Token) ist aktiv!', 'success');
         };
 
         window.uploadVideoFree = function(fileOrBlob, fileName, onProgress) {
-            const cfg = window.getFreeUploadSettings();
+            return window.uploadVideoToFirestoreFree(fileOrBlob, onProgress);
+        };
 
-            if (!cfg.provider || cfg.provider === 'firebase-free') {
-                return window.uploadVideoToFirestoreFree(fileOrBlob, onProgress);
-            }
+        window.inspectVideoFileMetadata = function(fileOrUrl) {
+            return new Promise((resolve) => {
+                let settled = false;
+                const tempV = document.createElement('video');
+                tempV.preload = 'metadata';
+                tempV.muted = true;
+                tempV.playsInline = true;
+                const isObjUrl = (fileOrUrl instanceof Blob);
+                const srcUrl = isObjUrl ? URL.createObjectURL(fileOrUrl) : fileOrUrl;
 
-            if (cfg.provider === 'cloudinary') {
-                if (!cfg.cloudName || !cfg.cloudPreset) {
-                    const det = document.getElementById('vmFreeUploadCfgDetails');
-                    if (det) det.open = true;
-                    return Promise.reject(new Error('Bitte unter „Upload-Speicher einstellen“ Cloud-Name & Unsigned Upload-Preset eintragen.'));
-                }
-                if (/^\d{8,}$/.test(cfg.cloudName)) {
-                    const det = document.getElementById('vmFreeUploadCfgDetails');
-                    if (det) det.open = true;
-                    return Promise.reject(new Error('Im Feld „Cloud-Name“ steht dein API-Key statt dem Cloud-Name!'));
-                }
-                if (fileOrBlob.size > 100 * 1024 * 1024) {
-                    return Promise.reject(new Error('Cloudinary Free erlaubt bis 100 MB pro Video.'));
-                }
-                return new Promise((resolve, reject) => {
-                    const fd = new FormData();
-                    fd.append('file', fileOrBlob, fileName || 'video.mp4');
-                    fd.append('upload_preset', cfg.cloudPreset);
-
-                    const xhr = new XMLHttpRequest();
-                    xhr.open('POST', `https://api.cloudinary.com/v1_1/${encodeURIComponent(cfg.cloudName)}/video/upload`, true);
-                    xhr.upload.onprogress = (ev) => {
-                        if (ev.lengthComputable && typeof onProgress === 'function') {
-                            onProgress(Math.round((ev.loaded / ev.total) * 100), ev.loaded, ev.total);
-                        }
-                    };
-                    xhr.onload = () => {
-                        try {
-                            const res = JSON.parse(xhr.responseText || '{}');
-                            if (xhr.status >= 200 && xhr.status < 300 && res.secure_url) {
-                                resolve({ url: res.secure_url, provider: 'cloudinary' });
-                            } else {
-                                reject(new Error(window.explainUploadErrorDE(res.error?.message || `Cloudinary Fehler (${xhr.status})`)));
-                            }
-                        } catch (e) {
-                            reject(new Error('Antwort von Cloudinary ungültig.'));
-                        }
-                    };
-                    xhr.onerror = () => reject(new Error('Netzwerkfehler beim Cloudinary-Upload.'));
-                    xhr.send(fd);
-                });
-            }
-
-            if (!cfg.ghRepo || !cfg.ghRepo.includes('/') || !cfg.ghToken) {
-                const det = document.getElementById('vmFreeUploadCfgDetails');
-                if (det) det.open = true;
-                return Promise.reject(new Error('Bitte GitHub-Repo (z.B. Tamer61tr/...) und Token eintragen.'));
-            }
-            if (fileOrBlob.size > 25 * 1024 * 1024) {
-                return Promise.reject(new Error('GitHub-Direktupload unterstützt bis 25 MB.'));
-            }
-
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onerror = () => reject(new Error('Video konnte nicht gelesen werden.'));
-                reader.onload = () => {
-                    const base64 = String(reader.result || '').split(',')[1] || '';
-                    const cleanName = String(fileName || 'video.mp4').replace(/[^a-zA-Z0-9._-]/g, '_');
-                    const repoPath = `videos/${Date.now()}_${cleanName}`;
-                    const apiUrl = `https://api.github.com/repos/${cfg.ghRepo}/contents/${repoPath}`;
-
-                    const xhr = new XMLHttpRequest();
-                    xhr.open('PUT', apiUrl, true);
-                    xhr.setRequestHeader('Authorization', `Bearer ${cfg.ghToken}`);
-                    xhr.setRequestHeader('Accept', 'application/vnd.github+json');
-                    xhr.setRequestHeader('Content-Type', 'application/json');
-                    xhr.upload.onprogress = (ev) => {
-                        if (ev.lengthComputable && typeof onProgress === 'function') {
-                            onProgress(Math.round((ev.loaded / ev.total) * 100), ev.loaded, ev.total);
-                        }
-                    };
-                    xhr.onload = () => {
-                        if (xhr.status >= 200 && xhr.status < 300) {
-                            resolve({ url: `./${repoPath}`, provider: 'github' });
-                        } else {
-                            let msg = `GitHub Fehler (${xhr.status})`;
-                            try { msg = JSON.parse(xhr.responseText)?.message || msg; } catch (e) {}
-                            reject(new Error(msg));
-                        }
-                    };
-                    xhr.onerror = () => reject(new Error('Netzwerkfehler beim GitHub-Upload.'));
-                    xhr.send(JSON.stringify({
-                        message: `Upload Video ${cleanName}`,
-                        content: base64,
-                        branch: cfg.ghBranch
-                    }));
+                const finish = (meta) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(guardTimer);
+                    tempV.onloadedmetadata = null;
+                    tempV.onerror = null;
+                    if (isObjUrl) { try { URL.revokeObjectURL(srcUrl); } catch (e) {} }
+                    resolve(meta);
                 };
-                reader.readAsDataURL(fileOrBlob);
+
+                const guardTimer = setTimeout(() => {
+                    finish({ width: 0, height: 0, duration: 0, quality: '1080', qualityLabel: 'Auto', aspect: '9/16' });
+                }, 2500);
+
+                tempV.onloadedmetadata = () => {
+                    const w = tempV.videoWidth || 0;
+                    const h = tempV.videoHeight || 0;
+                    const dur = isFinite(tempV.duration) ? tempV.duration : 0;
+                    const minSide = Math.min(w, h);
+                    const maxSide = Math.max(w, h);
+
+                    let quality = '720';
+                    let qualityLabel = 'HD 720p';
+                    if (minSide >= 2100 || maxSide >= 3800) { quality = '4k'; qualityLabel = '4K UHD (2160p)'; }
+                    else if (minSide >= 1020 || maxSide >= 1880) { quality = '1080'; qualityLabel = 'Full HD (1080p)'; }
+                    else if (minSide >= 680 || maxSide >= 1220) { quality = '720'; qualityLabel = 'HD (720p)'; }
+                    else { quality = '480'; qualityLabel = 'SD (480p)'; }
+
+                    const ratio = h > 0 ? (w / h) : 0.5625;
+                    let aspect = '9/16';
+                    if (ratio >= 2.0) aspect = '21/9';
+                    else if (ratio >= 1.55) aspect = '16/9';
+                    else if (ratio >= 1.18) aspect = '4/3';
+                    else if (ratio >= 0.88) aspect = '1/1';
+                    else if (ratio >= 0.77) aspect = '4/5';
+                    else if (ratio >= 0.66) aspect = '3/4';
+                    else aspect = '9/16';
+
+                    finish({ width: w, height: h, duration: dur, quality, qualityLabel, aspect });
+                };
+                tempV.onerror = () => finish({ width: 0, height: 0, duration: 0, quality: '1080', qualityLabel: 'Auto', aspect: '9/16' });
+                tempV.src = srcUrl;
+                try { tempV.load(); } catch (e) {}
             });
         };
 
-window.processSelectedVideoFile = async function(file) {
+        window.processSelectedVideoFile = async function(file) {
             if (!file) return;
             window._vmLastSelectedFile = file;
             const targetVideoId = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value || '';
             const errBox = document.getElementById('vmUploadErrorActions');
             if (errBox) errBox.style.display = 'none';
 
-            // 1. Sofort sichtbare Live-Vorschau aus der gewählten Datei (kein leeres Bild beim Hochladen!)
+            // 1. Sofort sichtbare Live-Vorschau aus der gewählten Festplatten-/Handy-Datei
             const tempBlobUrl = URL.createObjectURL(file);
+            const prevAcc = document.getElementById('vmAccPreview');
+            if (prevAcc) prevAcc.open = true;
             const prevFrame = document.querySelector('#vmLivePreviewStage .vm-prev-frame');
             if (prevFrame) {
                 prevFrame.innerHTML = `<video id="vmLivePrevVideo" src="${tempBlobUrl}" style="width:100%; height:100%; object-fit:cover;" muted playsinline autoplay loop></video><span class="vm-prev-qtag">LÄDT...</span>`;
             }
 
             const sizeTxt = window.formatFileSizeMB(file.size);
-            window.setVmUploadProgress(true, 3, `Analysiere „${file.name}“ (${sizeTxt})...`);
+            window.setVmUploadProgress(true, 4, `Prüfe „${file.name}“ (${sizeTxt})...`);
 
             const meta = await window.inspectVideoFileMetadata(file);
             window._vmLastDetectedMeta = meta;
@@ -9040,18 +8911,14 @@ window.processSelectedVideoFile = async function(file) {
             }
 
             try {
-                window.setVmUploadProgress(true, 6, `Lade „${file.name}“ (${sizeTxt}) online hoch...`);
-                const result = await window.uploadVideoFree(file, file.name, (pct, sent, total) => {
-                    window.setVmUploadProgress(true, pct, `Upload: ${window.formatFileSizeMB(sent)} / ${window.formatFileSizeMB(total)}`);
+                window.setVmUploadProgress(true, 8, `Speichere „${file.name}“ (${sizeTxt}) online für alle Geräte...`);
+                const result = await window.uploadVideoToFirestoreFree(file, (pct, sent, total) => {
+                    window.setVmUploadProgress(true, pct, `Online-Upload: ${window.formatFileSizeMB(sent)} / ${window.formatFileSizeMB(total)}`);
                 });
 
-                if (!result || !result.url || String(result.url).startsWith('idb://')) {
-                    throw new Error('Kein gültiger Online-Video-Link erhalten.');
-                }
-
-                // Direkt im Cache & im Ziel-Video-Objekt sichern (geht niemals verloren!)
                 window._rvpBlobUrlCache[result.url] = tempBlobUrl;
 
+                const autoPub = document.getElementById('vmAutoPublishAfterUpload')?.checked !== false;
                 const list = window.promoVideosConfig?.list || [];
                 const targetItem = list.find(v => v.id === targetVideoId);
                 const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
@@ -9061,6 +8928,7 @@ window.processSelectedVideoFile = async function(file) {
                     targetItem.aspect = meta.aspect;
                     targetItem.detectedAspect = meta.aspect;
                     targetItem.defaultQuality = meta.quality;
+                    if (autoPub) targetItem.published = true;
                     if (!targetItem.title || /^Neues Video \d+$/i.test(targetItem.title)) {
                         targetItem.title = cleanTitle || targetItem.title;
                     }
@@ -9071,32 +8939,29 @@ window.processSelectedVideoFile = async function(file) {
                     if (urlEl) urlEl.value = result.url;
                     const tEl = document.getElementById('vmTitle');
                     if (tEl && (!tEl.value.trim() || /^Neues Video \d+$/i.test(tEl.value.trim()))) {
-                        tEl.value = cleanTitle || `RED Berlin Video`;
+                        tEl.value = cleanTitle || 'RED Berlin Video';
                     }
-                    if (result.provider === 'cloudinary') {
-                        const tiers = window.buildCloudinaryAutoTiers(result.url, meta);
-                        if (tiers) {
-                            if (tiers['4k'] && document.getElementById('vmUrl4k')) document.getElementById('vmUrl4k').value = tiers['4k'];
-                            if (tiers['1080'] && document.getElementById('vmUrl1080')) document.getElementById('vmUrl1080').value = tiers['1080'];
-                            if (tiers['720'] && document.getElementById('vmUrl720')) document.getElementById('vmUrl720').value = tiers['720'];
-                            if (tiers['480'] && document.getElementById('vmUrl480')) document.getElementById('vmUrl480').value = tiers['480'];
-                        }
-                    } else {
-                        const slotMap = { '4k': 'vmUrl4k', '1080': 'vmUrl1080', '720': 'vmUrl720', '480': 'vmUrl480' };
-                        const targetSlot = slotMap[meta.quality];
-                        if (targetSlot && document.getElementById(targetSlot)) document.getElementById(targetSlot).value = result.url;
-                    }
+                    const slotMap = { '4k': 'vmUrl4k', '1080': 'vmUrl1080', '720': 'vmUrl720', '480': 'vmUrl480' };
+                    const targetSlot = slotMap[meta.quality];
+                    if (targetSlot && document.getElementById(targetSlot)) document.getElementById(targetSlot).value = result.url;
                     await window.savePromoVideoItem(true);
                 } else {
                     await window.persistPromoVideosConfig();
                 }
 
-                window.setVmUploadProgress(true, 100, `✅ Online gespeichert (${meta.qualityLabel}, ${sizeTxt}) – jetzt auf „Veröffentlichen“ klicken!`);
-                setTimeout(() => window.setVmUploadProgress(false), 3200);
+                window.setVmUploadProgress(true, 100, autoPub
+                    ? `✅ Fertig! Video (${sizeTxt}) ist jetzt LIVE auf allen Geräten!`
+                    : `✅ Online gespeichert (${sizeTxt}) – jetzt auf „Veröffentlichen“ klicken!`
+                );
+                setTimeout(() => window.setVmUploadProgress(false), 3500);
                 window.renderVideoTabsBar();
                 window.renderActiveVideoStatusDeck();
                 window.updateVideoStudioLivePreview();
-                window.showToast(`✅ Video (${meta.qualityLabel}, ${sizeTxt}) ist bereit – jetzt auf „Veröffentlichen“ klicken!`, 'success');
+                window.showToast(autoPub
+                    ? `🟢 Video (${meta.qualityLabel}, ${sizeTxt}) ist jetzt LIVE für alle Geräte!`
+                    : `✅ Video (${sizeTxt}) hochgeladen – bereit zum Veröffentlichen!`,
+                    'success'
+                );
             } catch (err) {
                 console.error('Video Upload Fehler:', err);
                 try { URL.revokeObjectURL(tempBlobUrl); } catch (e) {}
@@ -9110,54 +8975,6 @@ window.processSelectedVideoFile = async function(file) {
                 window.updateVideoStudioLivePreview();
                 window.showToast(msg, 'error');
             }
-        };
-
-        // 1-KLICK GITHUB-DATEI LADEN (EXAKT WIE VIDEO 1: ./werbevideo-2.mp4 usw.)
-        window.pickGithubRepoVideo = async function(repoPath) {
-            if (!repoPath) return;
-            window.setVmUploadProgress(true, 35, `Prüfe ${repoPath} auf dem Server...`);
-            try {
-                const resp = await fetch(repoPath, { method: 'HEAD', cache: 'no-store' });
-                if (!resp.ok) {
-                    window.setVmUploadProgress(false);
-                    window.showToast(`Datei ${repoPath} liegt noch nicht im GitHub-Hauptordner – einfach dort hochladen (wie werbevideo-1.mp4) und erneut tippen!`, 'error');
-                    return;
-                }
-            } catch (e) {
-                // Lokaler Test / CORS -> trotzdem übernehmen
-            }
-
-            const meta = await window.inspectVideoFileMetadata(repoPath);
-            window._vmLastDetectedMeta = meta;
-            window._vmLastDetectedAspect = meta.aspect;
-
-            const urlEl = document.getElementById('vmUrl');
-            if (urlEl) urlEl.value = repoPath;
-            if (document.getElementById('vmAspect')) {
-                document.getElementById('vmAspect').value = meta.aspect;
-                window.syncQuickVideoAspectPills();
-            }
-            if (document.getElementById('vmDefaultQuality')) {
-                document.getElementById('vmDefaultQuality').value = meta.quality;
-            }
-            if (typeof window.syncAllMobileSelectDisplays === 'function') window.syncAllMobileSelectDisplays();
-
-            const targetId = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value || '';
-            const targetItem = (window.promoVideosConfig?.list || []).find(v => v.id === targetId);
-            if (targetItem) {
-                targetItem.url = repoPath;
-                targetItem.aspect = meta.aspect;
-                targetItem.detectedAspect = meta.aspect;
-                targetItem.defaultQuality = meta.quality;
-            }
-
-            await window.savePromoVideoItem(true);
-            window.setVmUploadProgress(true, 100, `✅ ${repoPath} verbunden (${meta.qualityLabel})!`);
-            setTimeout(() => window.setVmUploadProgress(false), 2200);
-            window.renderVideoTabsBar();
-            window.renderActiveVideoStatusDeck();
-            window.updateVideoStudioLivePreview();
-            window.showToast(`✅ ${repoPath} geladen – jetzt auf „Veröffentlichen“ klicken!`, 'success');
         };
 
         window.handlePromoVideoFileSelect = async function(input) {
