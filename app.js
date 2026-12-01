@@ -7656,54 +7656,6 @@ window.rvpBindDirectTap = function(el, onTap) {
             return window._rvpFetchPromises[str];
         };
 
-            // 1. Erst schnellen lokalen Cache prüfen
-            const cachedBlob = await window.rvpGetBlobFromIdb(str);
-            if (cachedBlob) {
-                const objUrl = URL.createObjectURL(cachedBlob);
-                window._rvpBlobUrlCache[str] = objUrl;
-                return objUrl;
-            }
-
-            // Altes rein lokales Video existiert auf anderen Geräten nicht
-            if (str.startsWith('idb://')) return '';
-
-            // 2. RED Cloud Gratis (fs://) Pakete aus Firestore laden (wartet sauber auf DB-Start!)
-            if (window._rvpFetchPromises[str]) return window._rvpFetchPromises[str];
-
-            window._rvpFetchPromises[str] = (async () => {
-                try {
-                    const dbReady = await window.rvpWaitForFirebase(8000);
-                    if (!dbReady) return '';
-                    const vidKey = str.slice(5);
-                    const mSnap = await window.firebaseGetDoc(window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_meta`));
-                    if (!mSnap.exists()) return '';
-                    const meta = mSnap.data();
-                    const count = Number(meta.count) || 0;
-                    if (count <= 0) return '';
-
-                    const snaps = await Promise.all(
-                        Array.from({ length: count }, (_, i) =>
-                            window.firebaseGetDoc(window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_${i}`))
-                        )
-                    );
-                    const parts = [];
-                    for (const s of snaps) {
-                        if (!s.exists() || !s.data().d) return '';
-                        parts.push(window.rvpBase64ToBytes(s.data().d));
-                    }
-                    const fullBlob = new Blob(parts, { type: meta.mimeType || 'video/mp4' });
-                    return await window.rvpPutBlobInIdb(str, fullBlob);
-                } catch (e) {
-                    console.error('RED Cloud Video Laden Fehler:', e);
-                    return '';
-                } finally {
-                    delete window._rvpFetchPromises[str];
-                }
-            })();
-
-            return window._rvpFetchPromises[str];
-        };
-
         window.rvpSetStageStatus = function(key, html) {
             if (!key) return;
             const box = document.getElementById(`rvpStatus-${key}`);
@@ -8660,50 +8612,6 @@ window.toggleActiveVideoPublished = async function(targetId = '') {
             window.startAddNewPromoVideo(defaultPlacement);
         };
 
-        window.resetVideoManagerForm = function() {
-            const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-            setVal('vmEditId', '');
-            setVal('vmTitle', '');
-            setVal('vmBadge', '');
-            setVal('vmBadgeIcon', 'live-dot');
-            setVal('vmDefaultQuality', '1080');
-            setVal('vmDesc', '');
-            setVal('vmHighlights', DEFAULT_VIDEO_HIGHLIGHTS.join('\n'));
-            setVal('vmUrl', '');
-            setVal('vmUrl4k', ''); setVal('vmUrl1080', ''); setVal('vmUrl720', ''); setVal('vmUrl480', '');
-            setVal('vmAspect', '9/16');
-            setVal('vmShowcaseSide', 'left');
-            setVal('vmPlayerSize', 'normal');
-            setVal('vmVideoFit', 'cover');
-            setVal('vmVideoPos', 'center center');
-            setVal('vmFrameStyle', 'classic');
-            setVal('vmTitleFont', "'Montserrat', sans-serif");
-            setVal('vmBodyFont', "'Montserrat', sans-serif");
-            setVal('vmTitleSizeD', '26px');
-            setVal('vmTitleSizeM', '17px');
-            setVal('vmBodySize', '13px');
-            setVal('vmTextAlign', 'left');
-            setVal('vmTitleCase', 'uppercase');
-            setVal('vmTitleColorMode', 'auto'); setVal('vmTitleColor', '#d90000');
-            setVal('vmDescColorMode', 'auto'); setVal('vmDescColor', '#55555c');
-            setVal('vmHighColorMode', 'auto'); setVal('vmHighColor', '#0b6e31');
-            setVal('vmBadgeColorMode', 'auto'); setVal('vmBadgeBgColor', '#d90000');
-            setVal('vmLogoMode', 'both');
-            setVal('vmLogoStyle', 'round_title');
-            setVal('vmIntroSec', '2.5');
-            setVal('vmOutroSec', '3');
-            setVal('vmIntroMusic', 'cinema-whoosh');
-            setVal('vmOutroMusic', 'victory-chord');
-            setVal('vmIntroCustomAudio', '');
-            setVal('vmOutroCustomAudio', '');
-            if (document.getElementById('vmFileInput')) document.getElementById('vmFileInput').value = '';
-            if (document.getElementById('vmFormHeading')) document.getElementById('vmFormHeading').innerText = '2. Neues Video hinzufügen';
-            document.getElementById('vmEditBanner')?.classList.remove('active');
-            window.toggleCustomVideoAudioFields();
-            window.updateVideoStudioLivePreview();
-            if (typeof window.syncAllMobileSelectDisplays === 'function') window.syncAllMobileSelectDisplays();
-        };
-
         window._vmLastSelectedFile = null;
         window._vmLastDetectedMeta = null;
         window._vmLastDetectedAspect = '9/16';
@@ -8990,124 +8898,6 @@ window.inspectVideoFileMetadata = function(fileOrUrl) {
                 return;
             }
             window.processSelectedVideoFile(window._vmLastSelectedFile);
-        };
-
-        window.saveLastVideoLocallyNow = async function() {
-            const file = window._vmLastSelectedFile;
-            if (!file) return;
-            try {
-                const idbUrl = await window.rvpSaveBlobToIdb(file);
-                document.getElementById('vmUrl').value = idbUrl;
-                const tEl = document.getElementById('vmTitle');
-                if (tEl && !tEl.value.trim()) {
-                    tEl.value = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'RED Video';
-                }
-                const errBox = document.getElementById('vmUploadErrorActions');
-                if (errBox) errBox.style.display = 'none';
-                await window.savePromoVideoItem(true);
-                window.updateVideoStudioLivePreview();
-                window.showToast('Video sofort lokal gespeichert & aktiv!', 'success');
-            } catch (e) {
-                window.showToast('Konnte lokal nicht gespeichert werden.', 'error');
-            }
-        };
-
-        window.handlePromoVideoFileSelect = async function(input) {
-            const file = input.files && input.files[0];
-            if (!file) return;
-
-            window._vmLastSelectedFile = file;
-            const sizeTxt = window.formatFileSizeMB(file.size);
-            const meta = await window.inspectVideoFileMetadata(file);
-            window._vmLastDetectedMeta = meta;
-            window._vmLastDetectedAspect = meta.aspect;
-
-            if (document.getElementById('vmAspect')) {
-                document.getElementById('vmAspect').value = meta.aspect;
-                window.syncQuickVideoAspectPills();
-            }
-            if (document.getElementById('vmDefaultQuality')) {
-                document.getElementById('vmDefaultQuality').value = meta.quality;
-            }
-            if (typeof window.syncAllMobileSelectDisplays === 'function') window.syncAllMobileSelectDisplays();
-
-            const metaBox = document.getElementById('vmDetectedMetaBox');
-            if (metaBox) {
-                metaBox.style.display = 'flex';
-                metaBox.innerHTML = `
-                    <span class="vm-meta-chip is-hi"><i class="fa-solid fa-wand-magic-sparkles"></i> Erkannt: ${meta.qualityLabel}</span>
-                    ${meta.width ? `<span class="vm-meta-chip">${meta.width} × ${meta.height} px</span>` : ''}
-                    <span class="vm-meta-chip">Format ${meta.aspect}</span>
-                    <span class="vm-meta-chip">${sizeTxt}</span>
-                    ${meta.duration ? `<span class="vm-meta-chip">${window.formatVideoTime(meta.duration)}</span>` : ''}
-                `;
-            }
-
-            const upCfg = window.getFreeUploadSettings();
-            const hasCloudCfg = (upCfg.provider === 'cloudinary' && upCfg.cloudName && upCfg.cloudPreset) ||
-                (upCfg.provider === 'github' && upCfg.ghRepo && upCfg.ghRepo.includes('/') && upCfg.ghToken);
-
-            const ensureTitleFilled = () => {
-                const tEl = document.getElementById('vmTitle');
-                if (tEl && !tEl.value.trim()) {
-                    const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
-                    tEl.value = cleanTitle || `RED Berlin Video #${(window.promoVideosConfig?.list?.length || 0) + 1}`;
-                }
-            };
-
-            try {
-                if (hasCloudCfg) {
-                    window.setVmUploadProgress(true, 2, `Lade „${file.name}“ (${sizeTxt}) hoch...`);
-                    const result = await window.uploadVideoFree(file, file.name, (pct, sent, total) => {
-                        window.setVmUploadProgress(true, pct, `Upload: ${window.formatFileSizeMB(sent)} / ${window.formatFileSizeMB(total)}`);
-                    });
-                    document.getElementById('vmUrl').value = result.url;
-                    if (result.provider === 'cloudinary') {
-                        const tiers = window.buildCloudinaryAutoTiers(result.url, meta);
-                        if (tiers) {
-                            if (tiers['4k'] && document.getElementById('vmUrl4k')) document.getElementById('vmUrl4k').value = tiers['4k'];
-                            if (tiers['1080'] && document.getElementById('vmUrl1080')) document.getElementById('vmUrl1080').value = tiers['1080'];
-                            if (tiers['720'] && document.getElementById('vmUrl720')) document.getElementById('vmUrl720').value = tiers['720'];
-                            if (tiers['480'] && document.getElementById('vmUrl480')) document.getElementById('vmUrl480').value = tiers['480'];
-                        }
-                    } else {
-                        const slotMap = { '4k': 'vmUrl4k', '1080': 'vmUrl1080', '720': 'vmUrl720', '480': 'vmUrl480' };
-                        const targetSlot = slotMap[meta.quality];
-                        if (targetSlot && document.getElementById(targetSlot)) document.getElementById(targetSlot).value = result.url;
-                    }
-                    ensureTitleFilled();
-                    await window.savePromoVideoItem(true);
-                    window.setVmUploadProgress(true, 100, `✅ Hochgeladen & automatisch auf der Seite platziert!`);
-                    window.showToast(`Video (${meta.qualityLabel}, ${sizeTxt}) automatisch gespeichert & online!`, 'success');
-                } else {
-                    // Sofortige lokale Speicherung (IndexedDB / DataURL) ohne Cloud-Einrichtungszwang
-                    window.setVmUploadProgress(true, 35, `Speichere „${file.name}“ (${sizeTxt}) automatisch im Hintergrund...`);
-                    let savedUrl = '';
-                    if (file.size <= 650 * 1024) {
-                        savedUrl = await new Promise((res, rej) => {
-                            const r = new FileReader();
-                            r.onload = (ev) => res(ev.target.result);
-                            r.onerror = rej;
-                            r.readAsDataURL(file);
-                        });
-                    } else {
-                        savedUrl = await window.rvpSaveBlobToIdb(file);
-                    }
-                    document.getElementById('vmUrl').value = savedUrl;
-                    ensureTitleFilled();
-                    await window.savePromoVideoItem(true);
-                    window.setVmUploadProgress(true, 100, `✅ Video (${meta.qualityLabel}, ${sizeTxt}) automatisch gespeichert & aktiv!`);
-                    window.showToast(`Video (${sizeTxt}) sofort aktiv! Tipp: Für alle fremden Geräte oben einmalig Cloudinary Free (0 €) oder ./dateiname.mp4 nutzen.`, 'success');
-                }
-                setTimeout(() => window.setVmUploadProgress(false), 3000);
-                window.updateVideoStudioLivePreview();
-            } catch (err) {
-                console.error('Video Upload Fehler:', err);
-                window.setVmUploadProgress(false);
-                window.showToast(err.message || 'Upload fehlgeschlagen.', 'error');
-            } finally {
-                input.value = '';
-            }
         };
 
         window.uploadQualitySlotFile = async function(slotKey, input) {
@@ -9521,36 +9311,6 @@ window.duplicatePromoVideoItem = async function(id) {
                         <div class="pm-page-actions">
                             <button type="button" class="apt-btn" onclick="window.toggleActiveVideoPublished('${v.id}')" title="${isLive ? 'Ausblenden' : 'Veröffentlichen'}"><i class="fa-solid ${isLive ? 'fa-eye-slash' : 'fa-globe'}" style="color:${isLive ? '#d97706' : '#16a34a'};"></i></button>
                             <button type="button" class="apt-btn edit" onclick="window.selectVideoStudioTab('${v.id}')" title="Tab öffnen"><i class="fa-solid fa-pen"></i></button>
-                            <button type="button" class="apt-btn delete" onclick="window.deletePromoVideoItem('${v.id}')" title="Löschen"><i class="fa-solid fa-trash"></i></button>
-                        </div>
-                    </div>
-                `;
-            }).join('');
-        };
-
-        window.renderVideoManagerList = function() {
-            const listEl = document.getElementById('vmVideosList');
-            const cntEl = document.getElementById('vmVideoCount');
-            const list = window.promoVideosConfig?.list || [];
-            if (cntEl) cntEl.innerText = String(list.length);
-            if (!listEl) return;
-            if (list.length === 0) {
-                listEl.innerHTML = '<div style="text-align:center; padding:14px; font-size:12px; color:var(--text-muted);">Noch keine Werbevideos eingetragen.</div>';
-                return;
-            }
-            const modeLbl = { both: 'Intro+Outro', intro: 'Nur Intro', outro: 'Nur Outro', none: 'Ohne Logo' };
-            listEl.innerHTML = list.map((v, idx) => {
-                const qShort = (RVP_QUALITY_META[v.defaultQuality || '1080'] || RVP_QUALITY_META['1080']).short;
-                return `
-                    <div class="pm-page-card">
-                        <div class="pm-page-info">
-                            <strong><i class="fa-solid fa-film" style="color:var(--primary-red); margin-right:6px;"></i>${idx + 1}. ${window.escHtml(v.title)}</strong>
-                            <span>${window.escHtml(v.badge || 'Video')} • ${qShort} • ${modeLbl[v.logoMode || 'both'] || 'Intro+Outro'} (${v.introSec || 2.5}s / ${v.outroSec || 3}s)</span>
-                        </div>
-                        <div class="pm-page-actions">
-                            ${idx > 0 ? `<button type="button" class="apt-btn" onclick="window.movePromoVideoOrder('${v.id}', -1)" title="Nach oben"><i class="fa-solid fa-arrow-up"></i></button>` : ''}
-                            ${idx < list.length - 1 ? `<button type="button" class="apt-btn" onclick="window.movePromoVideoOrder('${v.id}', 1)" title="Nach unten"><i class="fa-solid fa-arrow-down"></i></button>` : ''}
-                            <button type="button" class="apt-btn edit" onclick="window.editPromoVideoItem('${v.id}')" title="Bearbeiten"><i class="fa-solid fa-pen"></i></button>
                             <button type="button" class="apt-btn delete" onclick="window.deletePromoVideoItem('${v.id}')" title="Löschen"><i class="fa-solid fa-trash"></i></button>
                         </div>
                     </div>
