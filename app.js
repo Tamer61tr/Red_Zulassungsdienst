@@ -7511,8 +7511,9 @@ window.rvpBindDirectTap = function(el, onTap) {
 
         // Kostenloser Cloud-Upload (0 €, ohne API-Key, bis 20 MB, sofort auf ALLEN Geräten abspielbar!)
         window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
-            if (!window.firebaseDb || !window.firebaseSetDoc || !window.firebaseDoc) {
-                throw new Error('Datenbank noch nicht bereit – bitte 2 Sekunden warten und erneut versuchen.');
+            const dbReady = await window.rvpWaitForFirebase(6000);
+            if (!dbReady || !window.firebaseSetDoc) {
+                throw new Error('Datenbank noch nicht bereit – bitte Seite kurz neu laden und erneut hochladen.');
             }
             if (fileOrBlob.size > 20 * 1024 * 1024) {
                 throw new Error('Video ist größer als 20 MB. Bitte kurz verkleinern (oder unter Setup auf Cloudinary Free bis 100 MB umschalten).');
@@ -7564,6 +7565,22 @@ window.rvpBindDirectTap = function(el, onTap) {
             } catch (e) {}
         };
 
+        window.rvpWaitForFirebase = function(timeoutMs = 8000) {
+            if (window.firebaseDb && window.firebaseGetDoc && window.firebaseDoc) return Promise.resolve(true);
+            return new Promise((resolve) => {
+                const start = Date.now();
+                const iv = setInterval(() => {
+                    if (window.firebaseDb && window.firebaseGetDoc && window.firebaseDoc) {
+                        clearInterval(iv);
+                        resolve(true);
+                    } else if (Date.now() - start >= timeoutMs) {
+                        clearInterval(iv);
+                        resolve(false);
+                    }
+                }, 100);
+            });
+        };
+
         window.rvpResolveMediaUrl = async function(rawUrl) {
             if (!rawUrl) return '';
             const str = String(rawUrl).trim();
@@ -7579,15 +7596,16 @@ window.rvpBindDirectTap = function(el, onTap) {
                 return objUrl;
             }
 
-            // Altes rein lokales Video existiert auf einem fremden Gerät nicht
+            // Altes rein lokales Video existiert auf anderen Geräten nicht
             if (str.startsWith('idb://')) return '';
 
-            // 2. RED Cloud Gratis (fs://) Pakete aus Firestore laden & lokal cachen
+            // 2. RED Cloud Gratis (fs://) Pakete aus Firestore laden (wartet sauber auf DB-Start!)
             if (window._rvpFetchPromises[str]) return window._rvpFetchPromises[str];
 
             window._rvpFetchPromises[str] = (async () => {
                 try {
-                    if (!window.firebaseDb || !window.firebaseGetDoc) return '';
+                    const dbReady = await window.rvpWaitForFirebase(8000);
+                    if (!dbReady) return '';
                     const vidKey = str.slice(5);
                     const mSnap = await window.firebaseGetDoc(window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_meta`));
                     if (!mSnap.exists()) return '';
@@ -7872,7 +7890,8 @@ window.rvpBindDirectTap = function(el, onTap) {
 
             const visibleEntries = list
                 .map((item, globalIdx) => ({ item, globalIdx, zone: item.placement || 'after-hero' }))
-                .filter(e => e.zone !== 'hidden');
+                .filter(e => e.zone !== 'hidden')
+                .filter(e => isMgr || !String(e.item?.url || '').startsWith('idb://'));
 
             if (visibleEntries.length === 0) {
                 if (primaryHost && isMgr) {
@@ -8107,9 +8126,10 @@ window.rvpBindDirectTap = function(el, onTap) {
             };
             const frameExtra = frameStylesMap[frame] || '';
 
+            const prevResolved = window._rvpBlobUrlCache?.[url] || (String(url).startsWith('fs://') || String(url).startsWith('idb://') ? '' : url);
             stage.innerHTML = `
                 <div class="vm-prev-frame${isWidePrev ? ' is-wide' : ''}" style="--prev-aspect:${window.escHtml(previewAspect)}; ${frameExtra}">
-                    <video src="${window.escHtml(url)}" class="${qMeta.cls}" style="object-fit:${window.escHtml(fit)}; object-position:${window.escHtml(pos)};" muted playsinline preload="metadata"></video>
+                    <video id="vmLivePrevVideo" ${prevResolved ? `src="${window.escHtml(prevResolved)}"` : ''} class="${qMeta.cls}" style="object-fit:${window.escHtml(fit)}; object-position:${window.escHtml(pos)};" muted playsinline preload="metadata"></video>
                     <span class="vm-prev-badge" ${badgeBg ? `style="background:${window.escHtml(badgeBg)};"` : ''}>${window.buildVideoBadgeIconHtml(badgeIcon)}<span>${window.escHtml(badge)}</span></span>
                     <span class="vm-prev-qtag">${qMeta.short}</span>
                 </div>
@@ -8120,6 +8140,10 @@ window.rvpBindDirectTap = function(el, onTap) {
                     <span style="display:inline-flex; align-items:center; gap:5px; font-size:10px; font-weight:800; color:${highCol || 'var(--green-accent)'};"><i class="fa-solid fa-circle-check"></i> Highlight-Vorschau aktiv</span>
                 </div>
             `;
+            const pv = document.getElementById('vmLivePrevVideo');
+            if (pv && !prevResolved && String(url).startsWith('fs://')) {
+                window.rvpAttachMediaSrc(pv, url);
+            }
         };
 
 // --- SUPERVISOR / ADMIN MULTI-VIDEO MANAGER (AUTO-SAVE + SEPARATE POSITIONEN) ---
@@ -9119,6 +9143,10 @@ window.savePromoVideoItem = async function(silent = false) {
 
             if (!title || !url) {
                 if (!silent) window.showToast('Bitte Überschrift und Video-Datei oder Pfad eingeben.', 'error');
+                return;
+            }
+            if (url.startsWith('idb://')) {
+                if (!silent) window.showToast('Lokale Videos werden nicht mehr gespeichert – bitte oben auf „Video auswählen & hochladen“ tippen (läuft dann online auf allen Geräten).', 'error');
                 return;
             }
 

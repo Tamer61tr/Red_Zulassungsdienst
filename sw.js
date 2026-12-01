@@ -1,10 +1,10 @@
-const CACHE_NAME = 'red-berlin-pwa-v32';
+const CACHE_NAME = 'red-berlin-pwa-v33';
 const CORE_ASSETS = [
   './',
   './index.html',
-  './styles.css?v=32',
-  './app.js?v=32',
-  './firebase-app.js?v=32',
+  './styles.css?v=33',
+  './app.js?v=33',
+  './firebase-app.js?v=33',
   './manifest.json',
   './icon-180.png',
   './icon-192.png',

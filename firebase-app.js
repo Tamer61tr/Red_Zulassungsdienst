@@ -18,6 +18,10 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
         window.firebaseDb = db;
         window.firebaseAuth = auth;
         window.firebaseDoc = doc;
+        window.firebaseSetDoc = setDoc;
+        window.firebaseGetDoc = getDoc;
+        window.firebaseDeleteDoc = deleteDoc;
+        window.firebaseDoc = doc;
         window.firebaseGetDoc = getDoc;
         window.firebaseOnSnapshot = onSnapshot;
         window.firebaseCollection = collection;
