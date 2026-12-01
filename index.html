@@ -125,7 +125,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" media="print" onload="this.media='all'" referrerpolicy="no-referrer">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" referrerpolicy="no-referrer"></noscript>
     
-   <link rel="stylesheet" href="./styles.css?v=34">
+   <link rel="stylesheet" href="./styles.css?v=35">
 </head>
 
 <body data-theme="light">
@@ -1523,9 +1523,21 @@
                                 <div class="vm-upload-bar-track"><div id="vmUploadBarFill" class="vm-upload-bar-fill"></div></div>
                             </div>
 
-                            <div class="form-group" style="margin-bottom:0;">
+                            <div class="form-group" style="margin-bottom:8px;">
                                 <label>Video-URL / Dateipfad *</label>
                                 <input type="text" id="vmUrl" class="form-control" placeholder="./werbevideo-2.mp4 oder Cloud-Link" oninput="window.onVideoStudioFieldChange(false)">
+                            </div>
+
+                            <div class="vm-github-quick-picks">
+                                <span style="font-size:10px; font-weight:800; color:var(--text-muted); display:block; margin-bottom:5px;">
+                                    <i class="fa-solid fa-bolt" style="color:var(--primary-red);"></i> Oder direkt aus GitHub laden (gleiche schnelle Mechanik wie Video 1):
+                                </span>
+                                <div class="vm-aspect-pills" style="margin-bottom:0;">
+                                    <button type="button" class="vm-aspect-pill" onclick="window.pickGithubRepoVideo('./werbevideo-1.mp4')">🎬 werbevideo-1.mp4</button>
+                                    <button type="button" class="vm-aspect-pill" onclick="window.pickGithubRepoVideo('./werbevideo-2.mp4')">🎬 werbevideo-2.mp4</button>
+                                    <button type="button" class="vm-aspect-pill" onclick="window.pickGithubRepoVideo('./werbevideo-3.mp4')">🎬 werbevideo-3.mp4</button>
+                                    <button type="button" class="vm-aspect-pill" onclick="window.pickGithubRepoVideo('./werbevideo-4.mp4')">🎬 werbevideo-4.mp4</button>
+                                </div>
                             </div>
                         </div>
                     </details>
@@ -4482,8 +4494,8 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/de.js" defer></script>
 
-<script src="./app.js?v=34" defer></script>
-    <script type="module" src="./firebase-app.js?v=34"></script>
+<script src="./app.js?v=35" defer></script>
+    <script type="module" src="./firebase-app.js?v=35"></script>
 
 </body>
 </html>

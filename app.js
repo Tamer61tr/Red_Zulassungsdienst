@@ -7510,34 +7510,44 @@ window.rvpBindDirectTap = function(el, onTap) {
             return arr;
         };
 
-        // Kostenloser Cloud-Upload (0 €, ohne API-Key, bis 20 MB, sofort auf ALLEN Geräten abspielbar!)
-        window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
-            const dbReady = await window.rvpWaitForFirebase(6000);
-            if (!dbReady || !window.firebaseSetDoc) {
-                throw new Error('Datenbank noch nicht bereit – bitte Seite kurz neu laden und erneut hochladen.');
+window.uploadVideoToFirestoreFree = async function(fileOrBlob, onProgress) {
+            const dbReady = await window.rvpWaitForFirebase(7000);
+            if (!dbReady || !window.firebaseSetDoc || !window.firebaseDoc) {
+                throw new Error('Datenbank nicht bereit – bitte Seite neu laden (Strg+F5) oder Datei wie Video 1 als ./werbevideo-2.mp4 in GitHub ablegen.');
             }
             if (fileOrBlob.size > 20 * 1024 * 1024) {
-                throw new Error('Video ist größer als 20 MB. Bitte kurz verkleinern (oder unter Setup auf Cloudinary Free bis 100 MB umschalten).');
+                throw new Error('Video ist größer als 20 MB. Für Videos über 20 MB bitte direkt als ./werbevideo-2.mp4 auf GitHub hochladen oder Cloudinary Free nutzen.');
             }
+
             const buf = await fileOrBlob.arrayBuffer();
             const bytes = new Uint8Array(buf);
-            const CHUNK_RAW = 360 * 1024; // ~490 KB Base64 pro Paket -> sicher unter 1 MB Firestore-Limit
+            const CHUNK_RAW = 320 * 1024; // ~437 KB Base64 -> sicher unter 1 MB Firestore-Grenze
             const totalChunks = Math.max(1, Math.ceil(bytes.length / CHUNK_RAW));
             const vidKey = 'v_' + Date.now() + '_' + Math.floor(Math.random() * 9000 + 1000);
             const fsUrl = 'fs://' + vidKey;
             const mimeType = fileOrBlob.type || 'video/mp4';
 
-            for (let i = 0; i < totalChunks; i++) {
-                const slice = bytes.subarray(i * CHUNK_RAW, Math.min(bytes.length, (i + 1) * CHUNK_RAW));
-                const b64 = window.rvpBytesToBase64(slice);
-                await window.firebaseSetDoc(
-                    window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_${i}`),
-                    { d: b64, i, k: vidKey }
-                );
-                if (typeof onProgress === 'function') {
-                    const pct = Math.min(95, Math.round(((i + 1) / totalChunks) * 95));
-                    onProgress(pct, Math.min(bytes.length, (i + 1) * CHUNK_RAW), bytes.length);
+            let done = 0;
+            const BATCH = 3;
+            for (let start = 0; start < totalChunks; start += BATCH) {
+                const jobs = [];
+                for (let i = start; i < Math.min(totalChunks, start + BATCH); i++) {
+                    const slice = bytes.subarray(i * CHUNK_RAW, Math.min(bytes.length, (i + 1) * CHUNK_RAW));
+                    const b64 = window.rvpBytesToBase64(slice);
+                    jobs.push(
+                        window.firebaseSetDoc(
+                            window.firebaseDoc(window.firebaseDb, 'settings', `vidchunk_${vidKey}_${i}`),
+                            { d: b64, i, k: vidKey }
+                        ).then(() => {
+                            done++;
+                            if (typeof onProgress === 'function') {
+                                const pct = Math.min(94, Math.round((done / totalChunks) * 94));
+                                onProgress(pct, Math.min(bytes.length, done * CHUNK_RAW), bytes.length);
+                            }
+                        })
+                    );
                 }
+                await Promise.all(jobs);
             }
 
             await window.firebaseSetDoc(
@@ -7545,7 +7555,6 @@ window.rvpBindDirectTap = function(el, onTap) {
                 { count: totalChunks, mimeType, size: bytes.length, createdAt: Date.now() }
             );
 
-            // Direkt lokal cachen -> 0 ms Ladezeit auf diesem Gerät
             await window.rvpPutBlobInIdb(fsUrl, fileOrBlob);
             if (typeof onProgress === 'function') onProgress(100, bytes.length, bytes.length);
             return { url: fsUrl, provider: 'firebase-free' };
@@ -7919,21 +7928,19 @@ window.rvpBindDirectTap = function(el, onTap) {
             const eyebrow = cfg.sectionEyebrow || 'RED Berlin in Aktion';
             const multiMode = cfg.multiMode || 'grid';
             const activePlayersToInit = [];
-            let firstAutoAssigned = false;
 
             Object.entries(zoneGroups).forEach(([zoneKey, entries]) => {
                 const host = window.getOrCreateVideoZoneHost(zoneKey);
                 if (!host) return;
 
-                // Einzelnes Video ODER Playlist-Modus für diese Zone
+                // Einzelnes Video ODER Playlist-Modus für diese Zone (identische Mechanik wie Video 1!)
                 if (entries.length === 1 || multiMode === 'playlist') {
                     const activeId = window.zonePlaylistActiveId[zoneKey];
                     const chosen = entries.find(e => e.item.id === activeId) || entries[0];
                     const item = chosen.item;
                     const gIdx = chosen.globalIdx;
                     const pKey = `inline-${gIdx}`;
-                    const shouldAuto = autoStartGlobal && !firstAutoAssigned;
-                    if (shouldAuto) firstAutoAssigned = true;
+                    const shouldAuto = autoStartGlobal;
 
                     const effAspect = (!item.aspect || item.aspect === 'auto') ? (item.detectedAspect || '9/16') : item.aspect;
                     const isLandscape = ['16/9', '4/3', '21/9'].includes(effAspect);
@@ -7990,12 +7997,11 @@ window.rvpBindDirectTap = function(el, onTap) {
                                 </div>
                             </div>
                             <div class="rvp-multi-grid ${colClass}">
-                                ${entries.map((e) => {
+                                ${entries.map((e, zIdx) => {
                                     const item = e.item;
                                     const gIdx = e.globalIdx;
                                     const pKey = `inline-${gIdx}`;
-                                    const shouldAuto = autoStartGlobal && !firstAutoAssigned;
-                                    if (shouldAuto) firstAutoAssigned = true;
+                                    const shouldAuto = autoStartGlobal && zIdx === 0;
                                     activePlayersToInit.push({ key: pKey, idx: gIdx, auto: shouldAuto, item });
 
                                     const tStyle = [
@@ -8410,7 +8416,7 @@ window.vmActiveTabVideoId = '';
             window.showToast(`Neuer Tab „Video ${nextNum}“ als Entwurf erstellt – jetzt Video hochladen & veröffentlichen!`, 'success');
         };
 
-        window.toggleActiveVideoPublished = async function(targetId = '') {
+window.toggleActiveVideoPublished = async function(targetId = '') {
             const id = targetId || window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value;
             const list = window.promoVideosConfig?.list || [];
             const item = list.find(v => v.id === id);
@@ -8418,12 +8424,18 @@ window.vmActiveTabVideoId = '';
 
             const wantsLive = item.published === false;
             if (wantsLive) {
-                const curUrl = (id === document.getElementById('vmEditId')?.value ? document.getElementById('vmUrl')?.value : item.url) || '';
-                if (!curUrl.trim() || curUrl.trim().startsWith('idb://')) {
+                const isEditingThis = id === document.getElementById('vmEditId')?.value;
+                const inputUrl = isEditingThis ? (document.getElementById('vmUrl')?.value || '').trim() : '';
+                const curUrl = inputUrl || String(item.url || '').trim();
+                if (!curUrl || curUrl.startsWith('idb://')) {
                     if (document.getElementById('vmAccUpload')) document.getElementById('vmAccUpload').open = true;
-                    window.showToast('Bitte erst ein Video hochladen oder URL eintragen, bevor du veröffentlichst!', 'error');
+                    window.showToast('Bitte erst ein Video hochladen oder ./werbevideo-2.mp4 wählen, bevor du veröffentlichst!', 'error');
                     return;
                 }
+                if (isEditingThis && !inputUrl && document.getElementById('vmUrl')) {
+                    document.getElementById('vmUrl').value = curUrl;
+                }
+                item.url = curUrl;
             }
 
             item.published = wantsLive;
@@ -8439,14 +8451,19 @@ window.vmActiveTabVideoId = '';
         window.saveAndPublishActiveVideo = async function() {
             const id = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value;
             const item = (window.promoVideosConfig?.list || []).find(v => v.id === id);
-            const url = (document.getElementById('vmUrl')?.value || '').trim();
+            const inputUrl = (document.getElementById('vmUrl')?.value || '').trim();
+            const url = inputUrl || String(item?.url || '').trim();
             if (!url || url.startsWith('idb://')) {
                 if (document.getElementById('vmAccUpload')) document.getElementById('vmAccUpload').open = true;
-                window.showToast('Bitte zuerst ein Video hochladen, danach auf Veröffentlichen klicken.', 'error');
+                window.showToast('Bitte zuerst ein Video hochladen oder ./werbevideo-2.mp4 wählen.', 'error');
                 return;
             }
-            if (item) item.published = true;
-            await window.savePromoVideoItem(false);
+            if (!inputUrl && document.getElementById('vmUrl')) document.getElementById('vmUrl').value = url;
+            if (item) {
+                item.url = url;
+                item.published = true;
+            }
+            await window.savePromoVideoItem(true);
             window.updateVideoStudioLivePreview();
             window.showToast('🟢 Video gespeichert & LIVE veröffentlicht!', 'success');
         };
@@ -8666,8 +8683,9 @@ window.vmActiveTabVideoId = '';
             return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
         };
 
-        window.inspectVideoFileMetadata = function(fileOrUrl) {
+window.inspectVideoFileMetadata = function(fileOrUrl) {
             return new Promise((resolve) => {
+                let settled = false;
                 const tempV = document.createElement('video');
                 tempV.preload = 'metadata';
                 tempV.muted = true;
@@ -8676,9 +8694,19 @@ window.vmActiveTabVideoId = '';
                 const srcUrl = isObjUrl ? URL.createObjectURL(fileOrUrl) : fileOrUrl;
 
                 const finish = (meta) => {
+                    if (settled) return;
+                    settled = true;
+                    clearTimeout(guardTimer);
+                    tempV.onloadedmetadata = null;
+                    tempV.onerror = null;
                     if (isObjUrl) { try { URL.revokeObjectURL(srcUrl); } catch (e) {} }
                     resolve(meta);
                 };
+
+                // Hängt niemals mehr bei ungewöhnlichen MP4/MOV-Codecs!
+                const guardTimer = setTimeout(() => {
+                    finish({ width: 0, height: 0, duration: 0, quality: '1080', qualityLabel: 'Auto', aspect: '9/16' });
+                }, 2500);
 
                 tempV.onloadedmetadata = () => {
                     const w = tempV.videoWidth || 0;
@@ -8708,8 +8736,10 @@ window.vmActiveTabVideoId = '';
                 };
                 tempV.onerror = () => finish({ width: 0, height: 0, duration: 0, quality: '1080', qualityLabel: 'Auto', aspect: '9/16' });
                 tempV.src = srcUrl;
+                try { tempV.load(); } catch (e) {}
             });
         };
+
 // --- KOSTENLOSER MB-UPLOAD V30 (CLOUDINARY FIX + VERBINDUNGSTEST + GITHUB + SOFORT-LOKAL) ---
         window.normalizeCloudinaryCloudName = function(raw) {
             let s = String(raw || '').trim();
@@ -8967,13 +8997,23 @@ window.vmActiveTabVideoId = '';
             });
         };
 
-        window.processSelectedVideoFile = async function(file) {
+window.processSelectedVideoFile = async function(file) {
             if (!file) return;
             window._vmLastSelectedFile = file;
+            const targetVideoId = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value || '';
             const errBox = document.getElementById('vmUploadErrorActions');
             if (errBox) errBox.style.display = 'none';
 
+            // 1. Sofort sichtbare Live-Vorschau aus der gewählten Datei (kein leeres Bild beim Hochladen!)
+            const tempBlobUrl = URL.createObjectURL(file);
+            const prevFrame = document.querySelector('#vmLivePreviewStage .vm-prev-frame');
+            if (prevFrame) {
+                prevFrame.innerHTML = `<video id="vmLivePrevVideo" src="${tempBlobUrl}" style="width:100%; height:100%; object-fit:cover;" muted playsinline autoplay loop></video><span class="vm-prev-qtag">LÄDT...</span>`;
+            }
+
             const sizeTxt = window.formatFileSizeMB(file.size);
+            window.setVmUploadProgress(true, 3, `Analysiere „${file.name}“ (${sizeTxt})...`);
+
             const meta = await window.inspectVideoFileMetadata(file);
             window._vmLastDetectedMeta = meta;
             window._vmLastDetectedAspect = meta.aspect;
@@ -8999,54 +9039,125 @@ window.vmActiveTabVideoId = '';
                 `;
             }
 
-            const ensureTitleFilled = () => {
-                const tEl = document.getElementById('vmTitle');
-                if (tEl && !tEl.value.trim()) {
-                    const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
-                    tEl.value = cleanTitle || `RED Berlin Video #${(window.promoVideosConfig?.list?.length || 0) + 1}`;
-                }
-            };
-
             try {
-                window.setVmUploadProgress(true, 4, `Lade „${file.name}“ (${sizeTxt}) hoch...`);
+                window.setVmUploadProgress(true, 6, `Lade „${file.name}“ (${sizeTxt}) online hoch...`);
                 const result = await window.uploadVideoFree(file, file.name, (pct, sent, total) => {
                     window.setVmUploadProgress(true, pct, `Upload: ${window.formatFileSizeMB(sent)} / ${window.formatFileSizeMB(total)}`);
                 });
 
-                document.getElementById('vmUrl').value = result.url;
-                if (result.provider === 'cloudinary') {
-                    const tiers = window.buildCloudinaryAutoTiers(result.url, meta);
-                    if (tiers) {
-                        if (tiers['4k'] && document.getElementById('vmUrl4k')) document.getElementById('vmUrl4k').value = tiers['4k'];
-                        if (tiers['1080'] && document.getElementById('vmUrl1080')) document.getElementById('vmUrl1080').value = tiers['1080'];
-                        if (tiers['720'] && document.getElementById('vmUrl720')) document.getElementById('vmUrl720').value = tiers['720'];
-                        if (tiers['480'] && document.getElementById('vmUrl480')) document.getElementById('vmUrl480').value = tiers['480'];
-                    }
-                } else if (result.provider === 'github') {
-                    const slotMap = { '4k': 'vmUrl4k', '1080': 'vmUrl1080', '720': 'vmUrl720', '480': 'vmUrl480' };
-                    const targetSlot = slotMap[meta.quality];
-                    if (targetSlot && document.getElementById(targetSlot)) document.getElementById(targetSlot).value = result.url;
+                if (!result || !result.url || String(result.url).startsWith('idb://')) {
+                    throw new Error('Kein gültiger Online-Video-Link erhalten.');
                 }
 
-                ensureTitleFilled();
-                await window.savePromoVideoItem(true);
-                window.setVmUploadProgress(true, 100, `✅ Hochgeladen & automatisch gespeichert (${meta.qualityLabel}, ${sizeTxt})!`);
-                setTimeout(() => window.setVmUploadProgress(false), 3000);
+                // Direkt im Cache & im Ziel-Video-Objekt sichern (geht niemals verloren!)
+                window._rvpBlobUrlCache[result.url] = tempBlobUrl;
+
+                const list = window.promoVideosConfig?.list || [];
+                const targetItem = list.find(v => v.id === targetVideoId);
+                const cleanTitle = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').trim();
+
+                if (targetItem) {
+                    targetItem.url = result.url;
+                    targetItem.aspect = meta.aspect;
+                    targetItem.detectedAspect = meta.aspect;
+                    targetItem.defaultQuality = meta.quality;
+                    if (!targetItem.title || /^Neues Video \d+$/i.test(targetItem.title)) {
+                        targetItem.title = cleanTitle || targetItem.title;
+                    }
+                }
+
+                if ((document.getElementById('vmEditId')?.value || '') === targetVideoId || !targetVideoId) {
+                    const urlEl = document.getElementById('vmUrl');
+                    if (urlEl) urlEl.value = result.url;
+                    const tEl = document.getElementById('vmTitle');
+                    if (tEl && (!tEl.value.trim() || /^Neues Video \d+$/i.test(tEl.value.trim()))) {
+                        tEl.value = cleanTitle || `RED Berlin Video`;
+                    }
+                    if (result.provider === 'cloudinary') {
+                        const tiers = window.buildCloudinaryAutoTiers(result.url, meta);
+                        if (tiers) {
+                            if (tiers['4k'] && document.getElementById('vmUrl4k')) document.getElementById('vmUrl4k').value = tiers['4k'];
+                            if (tiers['1080'] && document.getElementById('vmUrl1080')) document.getElementById('vmUrl1080').value = tiers['1080'];
+                            if (tiers['720'] && document.getElementById('vmUrl720')) document.getElementById('vmUrl720').value = tiers['720'];
+                            if (tiers['480'] && document.getElementById('vmUrl480')) document.getElementById('vmUrl480').value = tiers['480'];
+                        }
+                    } else {
+                        const slotMap = { '4k': 'vmUrl4k', '1080': 'vmUrl1080', '720': 'vmUrl720', '480': 'vmUrl480' };
+                        const targetSlot = slotMap[meta.quality];
+                        if (targetSlot && document.getElementById(targetSlot)) document.getElementById(targetSlot).value = result.url;
+                    }
+                    await window.savePromoVideoItem(true);
+                } else {
+                    await window.persistPromoVideosConfig();
+                }
+
+                window.setVmUploadProgress(true, 100, `✅ Online gespeichert (${meta.qualityLabel}, ${sizeTxt}) – jetzt auf „Veröffentlichen“ klicken!`);
+                setTimeout(() => window.setVmUploadProgress(false), 3200);
+                window.renderVideoTabsBar();
+                window.renderActiveVideoStatusDeck();
                 window.updateVideoStudioLivePreview();
-                window.showToast(`Video (${sizeTxt}) erfolgreich hochgeladen & platziert!`, 'success');
+                window.showToast(`✅ Video (${meta.qualityLabel}, ${sizeTxt}) ist bereit – jetzt auf „Veröffentlichen“ klicken!`, 'success');
             } catch (err) {
                 console.error('Video Upload Fehler:', err);
+                try { URL.revokeObjectURL(tempBlobUrl); } catch (e) {}
                 window.setVmUploadProgress(false);
-                const msg = err.message || 'Upload fehlgeschlagen.';
+                const msg = err.message || 'Online-Upload fehlgeschlagen.';
                 if (errBox) {
                     const errTxt = document.getElementById('vmUploadErrorText');
                     if (errTxt) errTxt.innerHTML = `<i class="fa-solid fa-triangle-exclamation" style="color:#ff3b30;"></i> ${window.escHtml(msg)}`;
                     errBox.style.display = 'block';
                 }
-                const setupDet = document.getElementById('vmFreeUploadCfgDetails');
-                if (setupDet) setupDet.open = true;
+                window.updateVideoStudioLivePreview();
                 window.showToast(msg, 'error');
             }
+        };
+
+        // 1-KLICK GITHUB-DATEI LADEN (EXAKT WIE VIDEO 1: ./werbevideo-2.mp4 usw.)
+        window.pickGithubRepoVideo = async function(repoPath) {
+            if (!repoPath) return;
+            window.setVmUploadProgress(true, 35, `Prüfe ${repoPath} auf dem Server...`);
+            try {
+                const resp = await fetch(repoPath, { method: 'HEAD', cache: 'no-store' });
+                if (!resp.ok) {
+                    window.setVmUploadProgress(false);
+                    window.showToast(`Datei ${repoPath} liegt noch nicht im GitHub-Hauptordner – einfach dort hochladen (wie werbevideo-1.mp4) und erneut tippen!`, 'error');
+                    return;
+                }
+            } catch (e) {
+                // Lokaler Test / CORS -> trotzdem übernehmen
+            }
+
+            const meta = await window.inspectVideoFileMetadata(repoPath);
+            window._vmLastDetectedMeta = meta;
+            window._vmLastDetectedAspect = meta.aspect;
+
+            const urlEl = document.getElementById('vmUrl');
+            if (urlEl) urlEl.value = repoPath;
+            if (document.getElementById('vmAspect')) {
+                document.getElementById('vmAspect').value = meta.aspect;
+                window.syncQuickVideoAspectPills();
+            }
+            if (document.getElementById('vmDefaultQuality')) {
+                document.getElementById('vmDefaultQuality').value = meta.quality;
+            }
+            if (typeof window.syncAllMobileSelectDisplays === 'function') window.syncAllMobileSelectDisplays();
+
+            const targetId = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value || '';
+            const targetItem = (window.promoVideosConfig?.list || []).find(v => v.id === targetId);
+            if (targetItem) {
+                targetItem.url = repoPath;
+                targetItem.aspect = meta.aspect;
+                targetItem.detectedAspect = meta.aspect;
+                targetItem.defaultQuality = meta.quality;
+            }
+
+            await window.savePromoVideoItem(true);
+            window.setVmUploadProgress(true, 100, `✅ ${repoPath} verbunden (${meta.qualityLabel})!`);
+            setTimeout(() => window.setVmUploadProgress(false), 2200);
+            window.renderVideoTabsBar();
+            window.renderActiveVideoStatusDeck();
+            window.updateVideoStudioLivePreview();
+            window.showToast(`✅ ${repoPath} geladen – jetzt auf „Veröffentlichen“ klicken!`, 'success');
         };
 
         window.handlePromoVideoFileSelect = async function(input) {
@@ -9356,7 +9467,7 @@ window.vmActiveTabVideoId = '';
 
 window.savePromoVideoItem = async function(silent = false) {
             const val = (id, fb = '') => (document.getElementById(id)?.value ?? fb);
-            const editId = val('vmEditId');
+            const editId = val('vmEditId') || window.vmActiveTabVideoId || '';
             const title = val('vmTitle').trim();
             const placement = val('vmVideoPlacement', 'after-hero');
             const badge = val('vmBadge').trim() || 'RED Video';
@@ -9364,10 +9475,13 @@ window.savePromoVideoItem = async function(silent = false) {
             const defaultQuality = val('vmDefaultQuality', '1080');
             const desc = val('vmDesc').trim();
             const highlightsRaw = val('vmHighlights').split('\n').map(s => s.trim()).filter(Boolean);
-            const url = val('vmUrl').trim();
+
+            if (!Array.isArray(window.promoVideosConfig.list)) window.promoVideosConfig.list = [];
+            const existing = editId ? window.promoVideosConfig.list.find(v => v.id === editId) : null;
+            const url = val('vmUrl').trim() || String(existing?.url || '').trim();
 
             if (url.startsWith('idb://')) {
-                if (!silent) window.showToast('Lokale Videos werden nicht mehr gespeichert – bitte oben auf „Video auswählen & hochladen“ tippen.', 'error');
+                if (!silent) window.showToast('Lokale Videos werden nicht mehr gespeichert – bitte neu online hochladen.', 'error');
                 return;
             }
 
@@ -9375,8 +9489,6 @@ window.savePromoVideoItem = async function(silent = false) {
             window.promoVideosConfig.multiMode = val('vmMultiModeSelect', 'grid');
             window.promoVideosConfig.autoplayMode = val('vmAutoplaySelect', 'muted-auto');
 
-            if (!Array.isArray(window.promoVideosConfig.list)) window.promoVideosConfig.list = [];
-            const existing = editId ? window.promoVideosConfig.list.find(v => v.id === editId) : null;
             const newId = editId || ('vid-' + Date.now());
             const safeTitle = title || existing?.title || `Video ${window.promoVideosConfig.list.length + 1}`;
             const keepPublished = existing ? (existing.published !== false && !!url) : false;
@@ -9385,7 +9497,11 @@ window.savePromoVideoItem = async function(silent = false) {
                 id: newId,
                 published: keepPublished,
                 placement: placement === 'hidden' ? 'after-hero' : placement,
-                title: safeTitle, badge, badgeIcon, defaultQuality, desc,
+                title: safeTitle,
+                badge,
+                badgeIcon,
+                defaultQuality,
+                desc,
                 highlights: highlightsRaw.length > 0 ? highlightsRaw : DEFAULT_VIDEO_HIGHLIGHTS.slice(),
                 url,
                 url4k: val('vmUrl4k').trim(),
@@ -9393,7 +9509,7 @@ window.savePromoVideoItem = async function(silent = false) {
                 url720: val('vmUrl720').trim(),
                 url480: val('vmUrl480').trim(),
                 aspect: val('vmAspect', '9/16'),
-                detectedAspect: window._vmLastDetectedAspect || '9/16',
+                detectedAspect: window._vmLastDetectedAspect || existing?.detectedAspect || '9/16',
                 showcaseSide: val('vmShowcaseSide', 'left'),
                 playerSize: val('vmPlayerSize', 'normal'),
                 videoFit: val('vmVideoFit', 'cover'),
@@ -9431,16 +9547,13 @@ window.savePromoVideoItem = async function(silent = false) {
             } else {
                 window.promoVideosConfig.list.push(rec);
                 window.activePromoVideoIdx = window.promoVideosConfig.list.length - 1;
-                // Sofort als aktives Bearbeitungs-Video binden, damit weitere Änderungen direkt automatisch speichern
+                window.vmActiveTabVideoId = newId;
                 if (document.getElementById('vmEditId')) document.getElementById('vmEditId').value = newId;
-                const bText = document.getElementById('vmEditBannerText');
-                if (bText) bText.innerHTML = `<i class="fa-solid fa-pen"></i> Bearbeite Video: <strong id="vmEditBannerName">${window.escHtml(title)}</strong>`;
-                document.getElementById('vmEditBanner')?.classList.add('active');
             }
 
             await window.persistPromoVideosConfig();
             if (!silent) {
-                window.showToast(editId ? 'Video & Position gespeichert!' : 'Neues separates Video veröffentlicht!', 'success');
+                window.showToast(editId ? 'Video & Position gespeichert!' : 'Neues separates Video gespeichert!', 'success');
             }
         };
 
