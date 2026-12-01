@@ -7369,6 +7369,311 @@
             }
         }
 
+        /* =========================================================================
+           V34: PRO VIDEO-TAB WORKSPACE, LIVE/ENTWURF-SCHALTER & VORSCHAU-UPGRADE
+           ========================================================================= */
+        .vm-studio-pro-window {
+            max-width: 860px !important;
+            width: 96% !important;
+        }
+        .vm-tabs-header-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            background: var(--bg-input);
+            border: 1.5px solid var(--glass-border);
+            border-radius: 13px;
+            padding: 7px 8px;
+            margin-bottom: 10px;
+        }
+        .vm-tabs-strip {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            overflow-x: auto;
+            scrollbar-width: thin;
+            -webkit-overflow-scrolling: touch;
+            padding-bottom: 2px;
+            flex: 1 1 auto;
+            min-width: 0;
+        }
+        .vm-vtab-btn {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1.5px solid var(--glass-border);
+            background: var(--bg-card);
+            color: var(--text-light);
+            font-size: 11.5px !important;
+            font-weight: 800;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.18s ease;
+        }
+        .vm-vtab-btn:hover {
+            border-color: var(--primary-red);
+        }
+        .vm-vtab-btn.active {
+            background: var(--primary-red);
+            border-color: var(--primary-red);
+            color: #ffffff;
+            box-shadow: 0 4px 14px rgba(217, 0, 0, 0.3);
+        }
+        .vm-vtab-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            flex-shrink: 0;
+            background: #16a34a;
+            box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25);
+        }
+        .vm-vtab-dot.is-draft {
+            background: #f59e0b;
+            box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.28);
+        }
+        .vm-vtab-btn.active .vm-vtab-dot {
+            border: 1px solid #ffffff;
+        }
+        .vm-vtab-add {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1.5px dashed #16a34a;
+            background: rgba(22, 163, 74, 0.12);
+            color: var(--green-accent);
+            font-size: 11.5px !important;
+            font-weight: 900;
+            cursor: pointer;
+            white-space: nowrap;
+            transition: all 0.18s ease;
+        }
+        .vm-vtab-add:hover {
+            background: #16a34a;
+            border-style: solid;
+            color: #ffffff;
+        }
+
+        /* AKTIVER TAB: VERÖFFENTLICHEN / AUSBLENDEN STATUS-DECK */
+        .vm-status-deck {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            flex-wrap: wrap;
+            gap: 10px;
+            background: var(--bg-card);
+            border: 1.5px solid var(--glass-border);
+            border-left: 4px solid #16a34a;
+            border-radius: 13px;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+        }
+        .vm-status-deck.is-draft {
+            border-left-color: #f59e0b;
+            background: rgba(245, 158, 11, 0.05);
+        }
+        .vm-status-deck-info {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            min-width: 0;
+            flex: 1 1 200px;
+        }
+        .vm-status-badges-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .vm-deck-tab-badge {
+            font-size: 11px;
+            font-weight: 900;
+            color: var(--text-light);
+            background: var(--bg-input);
+            border: 1px solid var(--glass-border);
+            padding: 2px 9px;
+            border-radius: 20px;
+        }
+        .vm-deck-status-pill {
+            font-size: 10px;
+            font-weight: 900;
+            text-transform: uppercase;
+            letter-spacing: 0.4px;
+            padding: 3px 9px;
+            border-radius: 20px;
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+        }
+        .vm-deck-status-pill i { font-size: 7px; }
+        .vm-deck-status-pill.is-live {
+            background: rgba(22, 163, 74, 0.14);
+            color: var(--green-accent);
+            border: 1px solid rgba(22, 163, 74, 0.4);
+        }
+        .vm-deck-status-pill.is-draft {
+            background: rgba(245, 158, 11, 0.16);
+            color: #d97706;
+            border: 1px solid rgba(245, 158, 11, 0.45);
+        }
+        .vm-deck-meta-line {
+            font-size: 11px;
+            color: var(--text-muted);
+            font-weight: 700;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .vm-status-deck-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+        }
+        .vm-pub-toggle-btn {
+            height: 34px;
+            padding: 0 13px;
+            border-radius: 9px;
+            border: none;
+            font-size: 11.5px !important;
+            font-weight: 900;
+            cursor: pointer;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            transition: 0.18s;
+            white-space: nowrap;
+        }
+        .vm-pub-toggle-btn.is-publish {
+            background: #16a34a;
+            color: #ffffff;
+            box-shadow: 0 4px 12px rgba(22, 163, 74, 0.3);
+        }
+        .vm-pub-toggle-btn.is-publish:hover { filter: brightness(1.08); }
+        .vm-pub-toggle-btn.is-hide {
+            background: rgba(245, 158, 11, 0.15);
+            color: #d97706;
+            border: 1.5px solid rgba(245, 158, 11, 0.5);
+        }
+        .vm-pub-toggle-btn.is-hide:hover {
+            background: #f59e0b;
+            color: #000000;
+        }
+        .vm-deck-mini-group {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        /* VERBESSERTE LIVE-VORSCHAU PRO TAB (MIT PLAY-TEST & LEER-PLATZHALTER) */
+        .vm-live-preview-stage {
+            grid-template-columns: 112px 1fr;
+            gap: 14px;
+        }
+        .vm-live-preview-stage.pos-right { grid-template-columns: 1fr 112px; }
+        .vm-prev-frame {
+            width: 112px;
+            max-height: 168px;
+        }
+        .vm-prev-frame.is-wide {
+            width: 158px;
+            max-height: 102px;
+        }
+        .vm-prev-badge {
+            max-width: calc(100% - 10px);
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .vm-prev-play-btn {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 34px;
+            height: 34px;
+            border-radius: 50%;
+            border: 1.5px solid rgba(255, 255, 255, 0.75);
+            background: rgba(217, 0, 0, 0.88);
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 12px !important;
+            cursor: pointer;
+            z-index: 4;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+        }
+        .vm-prev-empty {
+            width: 100%;
+            height: 100%;
+            min-height: 120px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 8px;
+            text-align: center;
+            color: rgba(255, 255, 255, 0.78);
+            font-size: 9.5px;
+            font-weight: 800;
+            cursor: pointer;
+        }
+        .vm-prev-empty i {
+            font-size: 20px;
+            color: var(--primary-red);
+        }
+        .vm-empty-workspace {
+            text-align: center;
+            padding: 28px 18px;
+            background: var(--bg-input);
+            border: 1.5px dashed var(--glass-border);
+            border-radius: 14px;
+            margin-bottom: 10px;
+        }
+        .vm-empty-workspace i { font-size: 32px; color: var(--primary-red); margin-bottom: 8px; }
+        .vm-empty-workspace strong { display: block; font-size: 15px; color: var(--text-light); margin-bottom: 4px; }
+        .vm-empty-workspace p { font-size: 12px; color: var(--text-muted); margin: 0 0 14px; }
+        .vm-bottom-actions {
+            display: flex;
+            gap: 8px;
+            margin-top: 10px;
+            padding-top: 8px;
+            border-top: 1px solid var(--glass-border);
+        }
+
+        @media (max-width: 768px) {
+            .vm-tabs-header-row {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 6px;
+            }
+            .vm-autosave-pill { align-self: flex-end; }
+            .vm-status-deck {
+                flex-direction: column;
+                align-items: stretch;
+                gap: 8px;
+            }
+            .vm-status-deck-actions {
+                justify-content: space-between;
+            }
+            .vm-pub-toggle-btn { flex: 1; justify-content: center; }
+            .vm-live-preview-stage,
+            .vm-live-preview-stage.pos-right {
+                grid-template-columns: 96px 1fr;
+                gap: 10px;
+            }
+            .vm-prev-frame { width: 96px; max-height: 144px; }
+            .vm-bottom-actions { flex-direction: column; }
+        }
+
         /* Respektiert System-Einstellung „Bewegung reduzieren“ (Akku & Barrierefreiheit) */
         @media (prefers-reduced-motion: reduce) {
             html { scroll-behavior: auto; }

@@ -687,8 +687,10 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/fireba
                     }
                     localStorage.setItem('red_promo_videos_v1', JSON.stringify(window.promoVideosConfig));
                     if (typeof window.renderPromoVideoShowcase === 'function') window.renderPromoVideoShowcase();
-                    if (document.getElementById('videoManagerOverlay')?.classList.contains('open') && typeof window.renderVideoManagerList === 'function') {
-                        window.renderVideoManagerList();
+                    if (document.getElementById('videoManagerOverlay')?.classList.contains('open')) {
+                        if (typeof window.renderVideoTabsBar === 'function') window.renderVideoTabsBar();
+                        if (typeof window.renderActiveVideoStatusDeck === 'function') window.renderActiveVideoStatusDeck();
+                        if (typeof window.renderVideoManagerList === 'function') window.renderVideoManagerList();
                     }
                 }
             });

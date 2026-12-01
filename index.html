@@ -125,7 +125,7 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" media="print" onload="this.media='all'" referrerpolicy="no-referrer">
     <noscript><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css" referrerpolicy="no-referrer"></noscript>
     
-   <link rel="stylesheet" href="./styles.css?v=33">
+   <link rel="stylesheet" href="./styles.css?v=34">
 </head>
 
 <body data-theme="light">
@@ -1334,9 +1334,9 @@
         </div>
     </div>
 
-<!-- SUPERVISOR / ADMIN VIDEO- & MARKENLOGO-STUDIO (V31 SAUBER & KOMPAKT) -->
+<!-- SUPERVISOR / ADMIN VIDEO- & MARKENLOGO-STUDIO (V34 PRO TAB-WORKSPACE) -->
     <div class="custom-dialog-overlay" id="videoManagerOverlay">
-        <div class="custom-dialog-window exec-studio-window" style="max-width:680px;">
+        <div class="custom-dialog-window exec-studio-window vm-studio-pro-window">
             <div class="exec-studio-header">
                 <div>
                     <span class="sup-perms-eyebrow"><i class="fa-solid fa-film"></i> Supervisor Media Studio</span>
@@ -1354,34 +1354,62 @@
                 </button>
             </div>
 
-            <!-- TAB 1: MULTI-VIDEO STUDIO (KOMPAKTE AKKORDEONS + STABILER UPLOAD) -->
+            <!-- TAB 1: MULTI-VIDEO TAB-WORKSPACE (VIDEO 1, VIDEO 2, VIDEO 3... UNABHÄNGIG) -->
             <div class="exec-studio-body" id="vmPaneVideos">
-                <div class="vm-quick-add-hero">
-                    <button type="button" class="btn-primary" style="background:#16a34a; color:#fff; padding:9px 14px; border-radius:10px; font-size:11.5px !important;" onclick="window.startAddNewPromoVideo()">
-                        <i class="fa-solid fa-plus"></i> Neues separates Video
+
+                <!-- VIDEO-TAB-LEISTE: [🟢 Video 1] [🟢 Video 2] [🟠 Video 3] [+ Neues Video] -->
+                <div class="vm-tabs-header-row">
+                    <div class="vm-tabs-strip" id="vmVideoTabsBar" role="tablist" aria-label="Videos auswählen"></div>
+                    <span id="vmAutoSaveStatus" class="vm-autosave-pill"><i class="fa-solid fa-check"></i> Gespeichert</span>
+                </div>
+
+                <!-- LEERZUSTAND (FALLS ALLE VIDEOS GELÖSCHT WURDEN) -->
+                <div id="vmEmptyWorkspaceState" class="vm-empty-workspace" style="display:none;">
+                    <i class="fa-solid fa-film"></i>
+                    <strong>Noch kein Video angelegt</strong>
+                    <p>Starte jetzt dein erstes Video als Entwurf, lade deine Datei hoch und veröffentliche es an deiner Wunschposition.</p>
+                    <button type="button" class="btn-primary" style="background:#16a34a; color:#fff; border-radius:10px;" onclick="window.startAddNewPromoVideo('after-hero')">
+                        <i class="fa-solid fa-plus"></i> Video 1 anlegen
                     </button>
-                    <span id="vmAutoSaveStatus" class="vm-autosave-pill"><i class="fa-solid fa-check"></i> Auto-Speichern aktiv</span>
                 </div>
 
-                <div class="inv-edit-banner" id="vmEditBanner" style="margin-bottom:10px;">
-                    <span id="vmEditBannerText"><i class="fa-solid fa-pen"></i> Bearbeite Video: <strong id="vmEditBannerName"></strong></span>
-                    <button type="button" class="inv-arch-btn" style="background:#16a34a; color:#fff; border-color:#16a34a;" onclick="window.startAddNewPromoVideo()"><i class="fa-solid fa-plus"></i> Neu</button>
-                </div>
-
-                <!-- LIVE-VORSCHAU (ZUGEKLAPPT – BEI BEDARF ÖFFNEN) -->
-                <details class="vm-acc" id="vmAccPreview" ontoggle="if(this.open) window.updateVideoStudioLivePreview()">
-                    <summary>
-                        <span><i class="fa-solid fa-eye"></i> Live-Vorschau ansehen</span>
-                        <span id="vmPreviewModePill" class="vm-acc-pill">Bereit</span>
-                    </summary>
-                    <div class="vm-acc-body">
-                        <div id="vmLivePreviewStage" class="vm-live-preview-stage"></div>
-                    </div>
-                </details>
-
+                <!-- AKTIVER VIDEO-ARBEITSBEREICH (GILT EXAKT FÜR DEN GEWÄHLTEN TAB) -->
                 <div id="vmVideoEditorSection">
                     <input type="hidden" id="vmEditId">
                     <span id="vmFormHeading" style="display:none;"></span>
+
+                    <!-- STATUS- & VERÖFFENTLICHEN-LEISTE FÜR GENAU DIESEN TAB -->
+                    <div class="vm-status-deck" id="vmActiveStatusDeck">
+                        <div class="vm-status-deck-info">
+                            <div class="vm-status-badges-row">
+                                <span id="vmDeckTabLabel" class="vm-deck-tab-badge">Video 1</span>
+                                <span id="vmDeckStatusPill" class="vm-deck-status-pill is-live"><i class="fa-solid fa-circle"></i> Veröffentlicht</span>
+                            </div>
+                            <div id="vmDeckMetaLine" class="vm-deck-meta-line">Position: Oben – Direkt unter dem Hero</div>
+                        </div>
+                        <div class="vm-status-deck-actions">
+                            <button type="button" id="vmDeckPublishBtn" class="vm-pub-toggle-btn is-hide" onclick="window.toggleActiveVideoPublished()">
+                                <i class="fa-solid fa-eye-slash"></i> <span>Ausblenden</span>
+                            </button>
+                            <div class="vm-deck-mini-group">
+                                <button type="button" class="apt-btn" id="vmDeckMoveLeftBtn" onclick="window.moveActiveVideoTab(-1)" title="Tab nach links verschieben"><i class="fa-solid fa-arrow-left"></i></button>
+                                <button type="button" class="apt-btn" id="vmDeckMoveRightBtn" onclick="window.moveActiveVideoTab(1)" title="Tab nach rechts verschieben"><i class="fa-solid fa-arrow-right"></i></button>
+                                <button type="button" class="apt-btn" onclick="window.duplicateActiveVideoTab()" title="Als neuen Video-Tab duplizieren"><i class="fa-regular fa-copy"></i></button>
+                                <button type="button" class="apt-btn delete" onclick="window.deleteActiveVideoTab()" title="Dieses Video löschen"><i class="fa-solid fa-trash"></i></button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- SEPARATE LIVE-VORSCHAU NUR FÜR DIESEN TAB (MIT PLAY-TEST) -->
+                    <details class="vm-acc" id="vmAccPreview" open ontoggle="if(this.open) window.updateVideoStudioLivePreview()">
+                        <summary>
+                            <span><i class="fa-solid fa-eye"></i> <span id="vmPreviewHeadingTxt">Live-Vorschau: Video 1</span></span>
+                            <span id="vmPreviewModePill" class="vm-acc-pill">Bereit</span>
+                        </summary>
+                        <div class="vm-acc-body">
+                            <div id="vmLivePreviewStage" class="vm-live-preview-stage"></div>
+                        </div>
+                    </details>
 
                     <!-- 1. POSITION & VIDEO HOCHLADEN -->
                     <details class="vm-acc" id="vmAccUpload" open>
@@ -1391,7 +1419,7 @@
                         </summary>
                         <div class="vm-acc-body">
                             <div class="vm-placement-spotlight">
-                                <label for="vmVideoPlacement"><i class="fa-solid fa-location-dot" style="color:var(--primary-red);"></i> Position dieses Videos auf der Website</label>
+                                <label for="vmVideoPlacement"><i class="fa-solid fa-location-dot" style="color:var(--primary-red);"></i> Position genau dieses Videos (gleiche Position = automatisch nebeneinander)</label>
                                 <select id="vmVideoPlacement" class="form-control" onchange="window.onVideoStudioFieldChange(true)">
                                     <option value="after-hero">⭐ Oben – Direkt unter dem Hero (Startseite)</option>
                                     <option value="after-leistungen">📋 Oben-Mitte – Nach „Unsere Leistungen“</option>
@@ -1402,7 +1430,6 @@
                                     <option value="after-termin">📞 Ganz unten – Nach Terminbuchung</option>
                                     <option value="page-formulare">📄 Unterseite – Formulare</option>
                                     <option value="page-ankauf">🚗 Unterseite – Auto Ankauf</option>
-                                    <option value="hidden">🚫 Ausgeblendet (Entwurf)</option>
                                 </select>
                             </div>
 
@@ -1438,8 +1465,8 @@
                                         </div>
                                         <div class="vm-cloud-hint">
                                             <strong>Gegen „Unknown API key“:</strong><br>
-                                            1) <strong>Cloud-Name</strong> steht oben im Cloudinary-Dashboard (Buchstaben+Zahlen, kein API-Key).<br>
-                                            2) Unter <em>Settings → Upload → Upload presets</em> dein Preset auf <strong>Unsigned</strong> stellen &amp; speichern.
+                                            1) <strong>Cloud-Name</strong> steht oben im Cloudinary-Dashboard (kein API-Key).<br>
+                                            2) Unter <em>Settings → Upload → Upload presets</em> dein Preset auf <strong>Unsigned</strong> stellen.
                                         </div>
                                     </div>
 
@@ -1460,10 +1487,6 @@
                                         </div>
                                     </div>
 
-                                    <div id="vmCfgLocalWrap" style="display:none; font-size:11px; color:var(--text-muted); margin-bottom:8px;">
-                                        Speichert Videos sofort lokal im Browser (ideal zum sofortigen Testen ohne Cloud-Konto).
-                                    </div>
-
                                     <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
                                         <button type="button" class="admin-pro-btn admin-pro-btn-secondary admin-pro-btn-sm" style="flex:1; justify-content:center;" onclick="window.testFreeUploadConnection()">
                                             <i class="fa-solid fa-plug-circle-check"></i> Verbindung testen
@@ -1476,10 +1499,10 @@
                             </details>
 
                             <div class="form-group" style="margin-bottom:8px;">
-                                <label>Video vom Gerät hochladen (MP4 / MOV / WebM)</label>
+                                <label>Video für diesen Tab hochladen (MP4 / MOV / WebM)</label>
                                 <label class="noble-file-upload" style="margin-top:0;">
                                     <input type="file" id="vmFileInput" accept="video/*,.mp4,.mov,.webm,.m4v" onchange="window.handlePromoVideoFileSelect(this)">
-                                    <span class="noble-file-trigger" id="vmFileLabel"><i class="fa-solid fa-film"></i> Video auswählen &amp; hochladen</span>
+                                    <span class="noble-file-trigger" id="vmFileLabel"><i class="fa-solid fa-film"></i> Video auswählen &amp; online hochladen</span>
                                 </label>
                             </div>
 
@@ -1502,7 +1525,7 @@
 
                             <div class="form-group" style="margin-bottom:0;">
                                 <label>Video-URL / Dateipfad *</label>
-                                <input type="text" id="vmUrl" class="form-control" placeholder="./werbevideo-1.mp4 oder Cloud-Link" oninput="window.onVideoStudioFieldChange(false)">
+                                <input type="text" id="vmUrl" class="form-control" placeholder="./werbevideo-2.mp4 oder Cloud-Link" oninput="window.onVideoStudioFieldChange(false)">
                             </div>
                         </div>
                     </details>
@@ -1517,11 +1540,11 @@
                             <div class="form-row">
                                 <div class="form-group" style="flex:1.4;">
                                     <label>Video-Überschrift *</label>
-                                    <input type="text" id="vmTitle" class="form-control" placeholder="z.B. Keine Wartenummer beim Amt!" oninput="window.onVideoStudioFieldChange(false)">
+                                    <input type="text" id="vmTitle" class="form-control" placeholder="z.B. Sofort-Kennzeichen in 5 Minuten!" oninput="window.onVideoStudioFieldChange(false)">
                                 </div>
                                 <div class="form-group">
                                     <label>Etikett-Text (Badge)</label>
-                                    <input type="text" id="vmBadge" class="form-control" placeholder="z.B. 30s Live-Einblick" oninput="window.onVideoStudioFieldChange(false)">
+                                    <input type="text" id="vmBadge" class="form-control" placeholder="z.B. 30s Einblick" oninput="window.onVideoStudioFieldChange(false)">
                                 </div>
                             </div>
                             <div class="form-row">
@@ -1554,7 +1577,7 @@
                             </div>
                             <div class="form-group">
                                 <label>Beschreibungstext</label>
-                                <textarea id="vmDesc" class="form-control" rows="2" style="resize:vertical;" placeholder="Kurze Beschreibung..." oninput="window.onVideoStudioFieldChange(false)"></textarea>
+                                <textarea id="vmDesc" class="form-control" rows="2" style="resize:vertical;" placeholder="Kurze Beschreibung für Ihre Kunden..." oninput="window.onVideoStudioFieldChange(false)"></textarea>
                             </div>
                             <div class="form-group" style="margin-bottom:0;">
                                 <label>3 Highlight-Punkte (1 Punkt pro Zeile)</label>
@@ -1894,22 +1917,27 @@
                             </div>
                         </div>
                     </details>
-                </div>
 
-                <!-- 8. ALLE HINTERLEGTEN VIDEOS -->
-                <details class="vm-acc" id="vmAccList" open>
-                    <summary>
-                        <span><i class="fa-solid fa-layer-group"></i> Hinterlegte Videos &amp; Positionen</span>
-                        <span class="vm-acc-pill">Verwalten</span>
-                    </summary>
-                    <div class="vm-acc-body">
-                        <div id="vmVideosList" class="pm-pages-cards"></div>
+                    <!-- 8. GESAMTÜBERSICHT ALLER VIDEO-TABS & POSITIONEN (ZUGEKLAPPT) -->
+                    <details class="vm-acc" id="vmAccList">
+                        <summary>
+                            <span><i class="fa-solid fa-layer-group"></i> Alle Videos – Schnellübersicht &amp; Positionen</span>
+                            <span id="vmOverviewCountPill" class="vm-acc-pill">Übersicht</span>
+                        </summary>
+                        <div class="vm-acc-body">
+                            <div id="vmVideosList" class="pm-pages-cards"></div>
+                        </div>
+                    </details>
+
+                    <!-- FUSSZEILE FÜR AKTIVEN TAB -->
+                    <div class="vm-bottom-actions">
+                        <button type="button" class="btn-primary" style="background:var(--bg-input); border:1px solid var(--glass-border); color:var(--text-light); flex:1; justify-content:center; box-shadow:none; border-radius:10px;" onclick="window.startAddNewPromoVideo()">
+                            <i class="fa-solid fa-plus"></i> Neuer Video-Tab
+                        </button>
+                        <button type="button" id="vmFooterPubBtn" class="btn-primary" style="background:#16a34a; color:#fff; flex:1.5; justify-content:center; border-radius:10px;" onclick="window.saveAndPublishActiveVideo()">
+                            <i class="fa-solid fa-globe"></i> Speichern &amp; Veröffentlichen
+                        </button>
                     </div>
-                </details>
-
-                <div style="display:flex; gap:8px; margin-top:10px;">
-                    <button type="button" class="btn-primary" style="background:var(--bg-input); border:1px solid var(--glass-border); color:var(--text-light); flex:1; justify-content:center; box-shadow:none; border-radius:10px;" onclick="window.startAddNewPromoVideo()"><i class="fa-solid fa-plus"></i> Weiteres Video</button>
-                    <button type="button" class="btn-primary" style="background:#16a34a; color:#fff; flex:1.6; justify-content:center; border-radius:10px;" onclick="window.savePromoVideoItem(false)"><i class="fa-solid fa-floppy-disk"></i> Jetzt speichern</button>
                 </div>
             </div>
 
@@ -4454,8 +4482,8 @@
 <script src="https://cdn.jsdelivr.net/npm/flatpickr" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/de.js" defer></script>
 
-<script src="./app.js?v=33" defer></script>
-    <script type="module" src="./firebase-app.js?v=33"></script>
+<script src="./app.js?v=34" defer></script>
+    <script type="module" src="./firebase-app.js?v=34"></script>
 
 </body>
 </html>

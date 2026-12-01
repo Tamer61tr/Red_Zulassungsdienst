@@ -7409,8 +7409,9 @@ window.rvpBindDirectTap = function(el, onTap) {
             const target = videoId
                 ? list.find(v => v.id === videoId)
                 : (list[window.activePromoVideoIdx] || list[0]);
-            window.openVideoManagerModal('videos');
-            if (target) setTimeout(() => window.editPromoVideoItem(target.id), 50);
+            if (target) window.vmActiveTabVideoId = target.id;
+            window.openVideoManagerModal('videos', true);
+            if (target) setTimeout(() => window.selectVideoStudioTab(target.id), 40);
         };
 
         window.editCurrentCenterVideo = function() {
@@ -7722,12 +7723,19 @@ window.rvpBindDirectTap = function(el, onTap) {
 
         window.normalizePromoVideosConfig = function(cfg) {
             if (!cfg || typeof cfg !== 'object') return DEFAULT_PROMO_VIDEOS_CFG;
-            if (!cfg.multiMode) cfg.multiMode = (cfg.layoutMode === 'showcase' ? 'grid' : 'grid');
+            if (!cfg.multiMode) cfg.multiMode = 'grid';
             if (!cfg.sectionEyebrow) cfg.sectionEyebrow = 'RED Berlin in Aktion';
-            const fallbackZone = cfg.placement || 'after-hero';
+            const fallbackZone = (cfg.placement && cfg.placement !== 'hidden') ? cfg.placement : 'after-hero';
             if (Array.isArray(cfg.list)) {
                 cfg.list.forEach((v) => {
-                    if (v && !v.placement) v.placement = fallbackZone;
+                    if (!v) return;
+                    if (v.placement === 'hidden') {
+                        v.published = false;
+                        v.placement = fallbackZone;
+                    } else {
+                        if (!v.placement) v.placement = fallbackZone;
+                        if (typeof v.published !== 'boolean') v.published = true;
+                    }
                 });
             }
             return cfg;
@@ -7890,7 +7898,7 @@ window.rvpBindDirectTap = function(el, onTap) {
 
             const visibleEntries = list
                 .map((item, globalIdx) => ({ item, globalIdx, zone: item.placement || 'after-hero' }))
-                .filter(e => e.zone !== 'hidden')
+                .filter(e => e.item && e.item.published !== false && e.zone !== 'hidden' && String(e.item.url || '').trim() !== '')
                 .filter(e => isMgr || !String(e.item?.url || '').startsWith('idb://'));
 
             if (visibleEntries.length === 0) {
@@ -8076,15 +8084,39 @@ window.rvpBindDirectTap = function(el, onTap) {
             });
         };
 
-        // --- LIVE-VORSCHAU IM VIDEO-STUDIO ---
+// --- SEPARATE LIVE-VORSCHAU PRO VIDEO-TAB (OHNE VIDEO-1-GEISTER-FALLBACK!) ---
+        window.toggleStudioPreviewPlay = function(btn) {
+            const pv = document.getElementById('vmLivePrevVideo');
+            if (!pv) return;
+            if (pv.paused) {
+                pv.muted = false;
+                pv.play().catch(() => { pv.muted = true; pv.play().catch(() => {}); });
+                if (btn) btn.innerHTML = '<i class="fa-solid fa-pause"></i>';
+            } else {
+                pv.pause();
+                if (btn) btn.innerHTML = '<i class="fa-solid fa-play"></i>';
+            }
+        };
+
         window.updateVideoStudioLivePreview = function() {
             const stage = document.getElementById('vmLivePreviewStage');
             if (!stage) return;
 
+            const editId = document.getElementById('vmEditId')?.value || '';
+            const list = window.promoVideosConfig?.list || [];
+            const activeIdx = list.findIndex(v => v.id === editId);
+            const activeItem = activeIdx > -1 ? list[activeIdx] : null;
+            const tabNum = activeIdx > -1 ? (activeIdx + 1) : (list.length + 1);
+
+            const headTxt = document.getElementById('vmPreviewHeadingTxt');
+            if (headTxt) headTxt.innerText = `Live-Vorschau: Video ${tabNum}`;
+
             const eyebrow = (document.getElementById('vmSectionEyebrow')?.value || 'RED Berlin in Aktion').trim();
-            const title = (document.getElementById('vmTitle')?.value || 'Keine Wartenummer beim Amt!').trim();
-            const desc = (document.getElementById('vmDesc')?.value || 'Schnelle Abgabe & Kennzeichen-Sofortprägung in Berlin-Neukölln.').trim();
-            const badge = (document.getElementById('vmBadge')?.value || '30s Live-Einblick').trim();
+            const rawTitle = (document.getElementById('vmTitle')?.value || '').trim();
+            const title = rawTitle || `Video ${tabNum} (noch ohne Überschrift)`;
+            const rawDesc = (document.getElementById('vmDesc')?.value || '').trim();
+            const desc = rawDesc || 'Beschreibung wird hier in der gewählten Schriftart angezeigt.';
+            const badge = (document.getElementById('vmBadge')?.value || `Video ${tabNum}`).trim();
             const badgeIcon = document.getElementById('vmBadgeIcon')?.value || 'live-dot';
             const defQual = document.getElementById('vmDefaultQuality')?.value || '1080';
             const qMeta = RVP_QUALITY_META[defQual] || RVP_QUALITY_META['1080'];
@@ -8093,7 +8125,7 @@ window.rvpBindDirectTap = function(el, onTap) {
             const fit = document.getElementById('vmVideoFit')?.value || 'cover';
             const pos = document.getElementById('vmVideoPos')?.value || 'center center';
             const frame = document.getElementById('vmFrameStyle')?.value || 'classic';
-            const url = (document.getElementById('vmUrl')?.value || './werbevideo-1.mp4').trim();
+            const url = (document.getElementById('vmUrl')?.value || '').trim();
 
             const titleFont = document.getElementById('vmTitleFont')?.value || "'Montserrat', sans-serif";
             const bodyFont = document.getElementById('vmBodyFont')?.value || "'Montserrat', sans-serif";
@@ -8104,8 +8136,11 @@ window.rvpBindDirectTap = function(el, onTap) {
             const highCol = document.getElementById('vmHighColorMode')?.value === 'custom' ? document.getElementById('vmHighColor')?.value : '';
             const badgeBg = document.getElementById('vmBadgeColorMode')?.value === 'custom' ? document.getElementById('vmBadgeBgColor')?.value : '';
 
+            const isPublished = activeItem ? (activeItem.published !== false) : false;
             const pill = document.getElementById('vmPreviewModePill');
-            if (pill) pill.innerText = `${qMeta.label} • ${side === 'right' ? 'Video Rechts' : (side === 'center' ? 'Kino Mitte' : 'Video Links')}`;
+            if (pill) {
+                pill.innerText = `${isPublished ? '🟢 Live' : '🟠 Entwurf'} • ${qMeta.short}`;
+            }
 
             const previewAspect = aspect === 'auto' ? (window._vmLastDetectedAspect || '9/16') : aspect;
             const isWidePrev = ['16/9', '4/3', '21/9'].includes(previewAspect);
@@ -8126,23 +8161,50 @@ window.rvpBindDirectTap = function(el, onTap) {
             };
             const frameExtra = frameStylesMap[frame] || '';
 
-            const prevResolved = window._rvpBlobUrlCache?.[url] || (String(url).startsWith('fs://') || String(url).startsWith('idb://') ? '' : url);
-            stage.innerHTML = `
-                <div class="vm-prev-frame${isWidePrev ? ' is-wide' : ''}" style="--prev-aspect:${window.escHtml(previewAspect)}; ${frameExtra}">
+            const hasValidUrl = !!url && !url.startsWith('idb://');
+            const prevResolved = hasValidUrl
+                ? (window._rvpBlobUrlCache?.[url] || (url.startsWith('fs://') ? '' : url))
+                : '';
+
+            const mediaInnerHtml = hasValidUrl
+                ? `
                     <video id="vmLivePrevVideo" ${prevResolved ? `src="${window.escHtml(prevResolved)}"` : ''} class="${qMeta.cls}" style="object-fit:${window.escHtml(fit)}; object-position:${window.escHtml(pos)};" muted playsinline preload="metadata"></video>
+                    <button type="button" class="vm-prev-play-btn" onclick="window.toggleStudioPreviewPlay(this)" title="Vorschau abspielen"><i class="fa-solid fa-play"></i></button>
                     <span class="vm-prev-badge" ${badgeBg ? `style="background:${window.escHtml(badgeBg)};"` : ''}>${window.buildVideoBadgeIconHtml(badgeIcon)}<span>${window.escHtml(badge)}</span></span>
                     <span class="vm-prev-qtag">${qMeta.short}</span>
+                `
+                : `
+                    <div class="vm-prev-empty" onclick="document.getElementById('vmAccUpload').open=true; document.getElementById('vmFileInput')?.click();">
+                        <i class="fa-solid fa-cloud-arrow-up"></i>
+                        <span>Video ${tabNum}<br>hochladen</span>
+                    </div>
+                `;
+
+            stage.innerHTML = `
+                <div class="vm-prev-frame${isWidePrev ? ' is-wide' : ''}" style="--prev-aspect:${window.escHtml(previewAspect)}; ${frameExtra}">
+                    ${mediaInnerHtml}
                 </div>
                 <div class="vm-prev-text" style="text-align:${window.escHtml(align)}; font-family:${bodyFont};">
                     <span style="display:inline-block; font-size:8.5px; font-weight:900; color:var(--primary-red); text-transform:uppercase; letter-spacing:0.6px;">${window.escHtml(eyebrow)}</span>
                     <strong style="display:block; font-family:${titleFont}; font-size:13.5px; line-height:1.25; margin:2px 0 4px; text-transform:${window.escHtml(titleCase)}; color:${titleCol || 'var(--text-light)'};">${window.escHtml(title)}</strong>
-                    <p style="margin:0 0 5px; font-size:10.5px; line-height:1.35; color:${descCol || 'var(--text-muted)'}; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${window.escHtml(desc)}</p>
-                    <span style="display:inline-flex; align-items:center; gap:5px; font-size:10px; font-weight:800; color:${highCol || 'var(--green-accent)'};"><i class="fa-solid fa-circle-check"></i> Highlight-Vorschau aktiv</span>
+                    <p style="margin:0 0 6px; font-size:10.5px; line-height:1.35; color:${descCol || 'var(--text-muted)'}; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden;">${window.escHtml(desc)}</p>
+                    <span style="display:inline-flex; align-items:center; gap:5px; font-size:10px; font-weight:800; color:${highCol || (isPublished ? 'var(--green-accent)' : '#d97706')};">
+                        <i class="fa-solid ${isPublished ? 'fa-globe' : 'fa-eye-slash'}"></i> ${isPublished ? 'Auf Website sichtbar' : 'Entwurf – noch ausgeblendet'}
+                    </span>
                 </div>
             `;
+
             const pv = document.getElementById('vmLivePrevVideo');
-            if (pv && !prevResolved && String(url).startsWith('fs://')) {
-                window.rvpAttachMediaSrc(pv, url);
+            if (pv && hasValidUrl) {
+                if (!prevResolved && url.startsWith('fs://')) {
+                    window.rvpAttachMediaSrc(pv, url);
+                } else {
+                    pv.addEventListener('loadedmetadata', () => {
+                        if (pv.paused && window.rvpGetDuration(pv) > 0.2) {
+                            try { pv.currentTime = 0.05; } catch (e) {}
+                        }
+                    }, { once: true });
+                }
             }
         };
 
@@ -8158,12 +8220,16 @@ window.rvpBindDirectTap = function(el, onTap) {
                 : `<i class="fa-solid fa-check"></i> ${label || 'Automatisch gespeichert'}`;
         };
 
+window.vmActiveTabVideoId = '';
+
         window.persistPromoVideosConfig = async function() {
             window.normalizePromoVideosConfig(window.promoVideosConfig);
             localStorage.setItem('red_promo_videos_v1', JSON.stringify(window.promoVideosConfig));
             window.renderPromoVideoShowcase();
+            window.renderVideoTabsBar();
+            window.renderActiveVideoStatusDeck();
             window.renderVideoManagerList();
-            window.setVmAutoSaveBadge('saving', 'Synchronisiere...');
+            window.setVmAutoSaveBadge('saving', 'Speichert...');
             if (window.firebaseDb && window.firebaseSetDoc) {
                 try {
                     await window.firebaseSetDoc(
@@ -8173,7 +8239,105 @@ window.rvpBindDirectTap = function(el, onTap) {
                     );
                 } catch (e) { console.error('Promo-Videos Sync Fehler:', e); }
             }
-            window.setVmAutoSaveBadge('saved', 'Automatisch gespeichert');
+            window.setVmAutoSaveBadge('saved', 'Gespeichert');
+        };
+
+        window.renderVideoTabsBar = function() {
+            const bar = document.getElementById('vmVideoTabsBar');
+            const cntEl = document.getElementById('vmVideoCount');
+            const ovPill = document.getElementById('vmOverviewCountPill');
+            const emptyState = document.getElementById('vmEmptyWorkspaceState');
+            const editorSec = document.getElementById('vmVideoEditorSection');
+            const list = window.promoVideosConfig?.list || [];
+
+            if (cntEl) cntEl.innerText = String(list.length);
+            if (ovPill) ovPill.innerText = `${list.length} Video${list.length === 1 ? '' : 's'}`;
+            if (emptyState) emptyState.style.display = list.length === 0 ? 'block' : 'none';
+            if (editorSec) editorSec.style.display = list.length === 0 ? 'none' : 'block';
+            if (!bar) return;
+
+            const activeId = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value || (list[0]?.id || '');
+
+            const tabsHtml = list.map((v, idx) => {
+                const isLive = v.published !== false && !!String(v.url || '').trim();
+                const isActive = v.id === activeId;
+                return `
+                    <button type="button" class="vm-vtab-btn ${isActive ? 'active' : ''}" role="tab" aria-selected="${isActive ? 'true' : 'false'}" onclick="window.selectVideoStudioTab('${v.id}')" title="${window.escHtml(v.title || ('Video ' + (idx + 1)))}">
+                        <span class="vm-vtab-dot ${isLive ? '' : 'is-draft'}"></span>
+                        <span>Video ${idx + 1}</span>
+                    </button>
+                `;
+            }).join('');
+
+            bar.innerHTML = tabsHtml + `
+                <button type="button" class="vm-vtab-add" onclick="window.startAddNewPromoVideo()" title="Neuen Video-Tab anlegen">
+                    <i class="fa-solid fa-plus"></i> Video ${list.length + 1}
+                </button>
+            `;
+        };
+
+        window.renderActiveVideoStatusDeck = function() {
+            const list = window.promoVideosConfig?.list || [];
+            const activeId = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value || '';
+            const idx = list.findIndex(v => v.id === activeId);
+            const item = idx > -1 ? list[idx] : null;
+            if (!item) return;
+
+            const isPublished = item.published !== false;
+            const hasUrl = !!String(item.url || '').trim() && !String(item.url).startsWith('idb://');
+            const zoneObj = (window.RED_VIDEO_ZONES || []).find(z => z.key === (item.placement || 'after-hero'));
+            const zoneName = zoneObj ? zoneObj.short : 'Oben (unter Hero)';
+
+            const deck = document.getElementById('vmActiveStatusDeck');
+            if (deck) deck.classList.toggle('is-draft', !isPublished);
+
+            const tabLbl = document.getElementById('vmDeckTabLabel');
+            if (tabLbl) tabLbl.innerText = `Video ${idx + 1}`;
+
+            const statusPill = document.getElementById('vmDeckStatusPill');
+            if (statusPill) {
+                statusPill.className = `vm-deck-status-pill ${isPublished ? 'is-live' : 'is-draft'}`;
+                statusPill.innerHTML = isPublished
+                    ? '<i class="fa-solid fa-circle"></i> Veröffentlicht (Live)'
+                    : '<i class="fa-solid fa-circle"></i> Ausgeblendet (Entwurf)';
+            }
+
+            const metaLine = document.getElementById('vmDeckMetaLine');
+            if (metaLine) {
+                metaLine.innerText = `${zoneName} • ${hasUrl ? (item.title || 'Bereit') : 'Noch kein Video hochgeladen'}`;
+            }
+
+            const pubBtn = document.getElementById('vmDeckPublishBtn');
+            if (pubBtn) {
+                if (isPublished) {
+                    pubBtn.className = 'vm-pub-toggle-btn is-hide';
+                    pubBtn.innerHTML = '<i class="fa-solid fa-eye-slash"></i> <span>Ausblenden</span>';
+                } else {
+                    pubBtn.className = 'vm-pub-toggle-btn is-publish';
+                    pubBtn.innerHTML = '<i class="fa-solid fa-globe"></i> <span>Veröffentlichen</span>';
+                }
+            }
+
+            const footBtn = document.getElementById('vmFooterPubBtn');
+            if (footBtn) {
+                footBtn.innerHTML = isPublished
+                    ? '<i class="fa-solid fa-floppy-disk"></i> Änderungen speichern'
+                    : '<i class="fa-solid fa-globe"></i> Speichern &amp; Veröffentlichen';
+            }
+
+            const leftBtn = document.getElementById('vmDeckMoveLeftBtn');
+            const rightBtn = document.getElementById('vmDeckMoveRightBtn');
+            if (leftBtn) leftBtn.disabled = idx <= 0;
+            if (rightBtn) rightBtn.disabled = idx >= list.length - 1;
+        };
+
+        window.selectVideoStudioTab = function(videoId) {
+            if (!videoId) return;
+            window.vmActiveTabVideoId = videoId;
+            window.editPromoVideoItem(videoId, true);
+            window.renderVideoTabsBar();
+            window.renderActiveVideoStatusDeck();
+            window.renderVideoManagerList();
         };
 
         window.getSuggestedNextVideoPlacement = function() {
@@ -8182,32 +8346,131 @@ window.rvpBindDirectTap = function(el, onTap) {
             return order.find(z => !used.has(z)) || 'after-hero';
         };
 
-        window.startAddNewPromoVideo = function(preferredPlacement = '') {
+        // LEGT SOFORT EINEN NEUEN SEPARATEN VIDEO-TAB (ENTWURF) AN – ÜBERSCHREIBT NIE VIDEO 1!
+        window.startAddNewPromoVideo = async function(preferredPlacement = '') {
             if (!window.canManagePromoVideos()) {
                 window.showToast('Nur der Supervisor oder ein freigeschalteter Admin darf Videos hinzufügen.', 'error');
                 return;
             }
-            window.openVideoManagerModal('videos', true);
-            window.resetVideoManagerForm(preferredPlacement || window.getSuggestedNextVideoPlacement());
-            const nextNum = (window.promoVideosConfig?.list?.length || 0) + 1;
-            const bText = document.getElementById('vmEditBannerText');
-            if (bText) bText.innerHTML = `<i class="fa-solid fa-plus-circle" style="color:var(--green-accent);"></i> <strong>Neues separates Video #${nextNum}</strong> – einfach Position &amp; Video wählen`;
-            document.getElementById('vmEditBanner')?.classList.add('active');
-            document.getElementById('vmPaneVideos')?.scrollTo({ top: 180, behavior: 'smooth' });
+            if (!Array.isArray(window.promoVideosConfig.list)) window.promoVideosConfig.list = [];
+            const nextNum = window.promoVideosConfig.list.length + 1;
+            const targetZone = preferredPlacement || window.getSuggestedNextVideoPlacement();
+            const newId = 'vid-' + Date.now();
+
+            const freshDraft = {
+                id: newId,
+                published: false,
+                placement: targetZone,
+                title: `Neues Video ${nextNum}`,
+                badge: `Video ${nextNum}`,
+                badgeIcon: 'live-dot',
+                defaultQuality: '1080',
+                desc: '',
+                highlights: DEFAULT_VIDEO_HIGHLIGHTS.slice(),
+                url: '',
+                url4k: '', url1080: '', url720: '', url480: '',
+                aspect: '9/16',
+                detectedAspect: '9/16',
+                showcaseSide: 'left',
+                playerSize: 'normal',
+                videoFit: 'cover',
+                videoPos: 'center center',
+                frameStyle: 'classic',
+                titleFont: "'Montserrat', sans-serif",
+                bodyFont: "'Montserrat', sans-serif",
+                titleSizeD: '26px',
+                titleSizeM: '17px',
+                bodySize: '13px',
+                textAlign: 'left',
+                titleCase: 'uppercase',
+                titleColor: '', descColor: '', highColor: '', badgeBgColor: '',
+                logoMode: 'both',
+                logoStyle: 'round_title',
+                introSec: 2.5,
+                outroSec: 3,
+                introMusic: 'cinema-whoosh',
+                outroMusic: 'victory-chord',
+                introCustomAudio: '',
+                outroCustomAudio: ''
+            };
+
+            window.promoVideosConfig.list.push(freshDraft);
+            window.vmActiveTabVideoId = newId;
+
+            if (!document.getElementById('videoManagerOverlay')?.classList.contains('open')) {
+                window.openVideoManagerModal('videos', true);
+            }
+
+            await window.persistPromoVideosConfig();
+            window.selectVideoStudioTab(newId);
+
+            if (document.getElementById('vmAccUpload')) document.getElementById('vmAccUpload').open = true;
+            if (document.getElementById('vmAccPreview')) document.getElementById('vmAccPreview').open = true;
+            document.getElementById('vmPaneVideos')?.scrollTo({ top: 0, behavior: 'smooth' });
+            window.showToast(`Neuer Tab „Video ${nextNum}“ als Entwurf erstellt – jetzt Video hochladen & veröffentlichen!`, 'success');
+        };
+
+        window.toggleActiveVideoPublished = async function(targetId = '') {
+            const id = targetId || window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value;
+            const list = window.promoVideosConfig?.list || [];
+            const item = list.find(v => v.id === id);
+            if (!item) return;
+
+            const wantsLive = item.published === false;
+            if (wantsLive) {
+                const curUrl = (id === document.getElementById('vmEditId')?.value ? document.getElementById('vmUrl')?.value : item.url) || '';
+                if (!curUrl.trim() || curUrl.trim().startsWith('idb://')) {
+                    if (document.getElementById('vmAccUpload')) document.getElementById('vmAccUpload').open = true;
+                    window.showToast('Bitte erst ein Video hochladen oder URL eintragen, bevor du veröffentlichst!', 'error');
+                    return;
+                }
+            }
+
+            item.published = wantsLive;
+            if (id === document.getElementById('vmEditId')?.value) {
+                await window.savePromoVideoItem(true);
+            } else {
+                await window.persistPromoVideosConfig();
+            }
+            window.updateVideoStudioLivePreview();
+            window.showToast(wantsLive ? '🟢 Video ist jetzt LIVE auf deiner Website!' : '🟠 Video wurde ausgeblendet (Entwurf gespeichert).', 'success');
+        };
+
+        window.saveAndPublishActiveVideo = async function() {
+            const id = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value;
+            const item = (window.promoVideosConfig?.list || []).find(v => v.id === id);
+            const url = (document.getElementById('vmUrl')?.value || '').trim();
+            if (!url || url.startsWith('idb://')) {
+                if (document.getElementById('vmAccUpload')) document.getElementById('vmAccUpload').open = true;
+                window.showToast('Bitte zuerst ein Video hochladen, danach auf Veröffentlichen klicken.', 'error');
+                return;
+            }
+            if (item) item.published = true;
+            await window.savePromoVideoItem(false);
+            window.updateVideoStudioLivePreview();
+            window.showToast('🟢 Video gespeichert & LIVE veröffentlicht!', 'success');
+        };
+
+        window.moveActiveVideoTab = function(delta) {
+            const id = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value;
+            if (id) window.movePromoVideoOrder(id, delta);
+        };
+
+        window.duplicateActiveVideoTab = function() {
+            const id = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value;
+            if (id) window.duplicatePromoVideoItem(id);
+        };
+
+        window.deleteActiveVideoTab = function() {
+            const id = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value;
+            if (id) window.deletePromoVideoItem(id);
         };
 
         window.scheduleAutoSavePromoVideo = function(immediate = false) {
             clearTimeout(window._vmAutoSaveTimer);
             const run = () => {
                 const editId = document.getElementById('vmEditId')?.value || '';
-                const url = (document.getElementById('vmUrl')?.value || '').trim();
-                const title = (document.getElementById('vmTitle')?.value || '').trim();
-                // Bestehendes Video oder neues Video mit URL wird sofort automatisch gespeichert
-                if (editId || url) {
-                    if (!title && url) {
-                        const nextNum = (window.promoVideosConfig?.list?.length || 0) + 1;
-                        if (document.getElementById('vmTitle')) document.getElementById('vmTitle').value = `RED Berlin Video #${nextNum}`;
-                    }
+                if (editId) {
                     window.savePromoVideoItem(true);
                 }
             };
@@ -8238,6 +8501,8 @@ window.rvpBindDirectTap = function(el, onTap) {
                 const chk = document.getElementById('vmShowFooterLogo');
                 if (chk) chk.checked = window.brandAssetsData?.showFooterLogo !== false;
             } else {
+                window.renderVideoTabsBar();
+                window.renderActiveVideoStatusDeck();
                 window.updateVideoStudioLivePreview();
             }
         };
@@ -8253,7 +8518,6 @@ window.rvpBindDirectTap = function(el, onTap) {
             if (document.getElementById('vmAutoplaySelect')) document.getElementById('vmAutoplaySelect').value = cfg.autoplayMode || 'muted-auto';
             if (typeof window.loadFreeUploadSettingsIntoForm === 'function') window.loadFreeUploadSettingsIntoForm();
 
-            // Alle Eingaben im Formular einmalig an Auto-Save koppeln
             const editorSec = document.getElementById('vmVideoEditorSection');
             if (editorSec && editorSec.dataset.autoSaveBound !== '1') {
                 editorSec.dataset.autoSaveBound = '1';
@@ -8270,8 +8534,6 @@ window.rvpBindDirectTap = function(el, onTap) {
                 });
             }
 
-            window.renderVideoManagerList();
-            window.switchVideoManagerTab(startTab === 'brand' ? 'brand' : 'videos');
             const ov = document.getElementById('videoManagerOverlay');
             if (ov) {
                 ov.classList.add('open');
@@ -8285,9 +8547,18 @@ window.rvpBindDirectTap = function(el, onTap) {
             document.documentElement.classList.add('studio-modal-lock');
             document.body.classList.add('studio-modal-lock');
 
-            if (!skipAutoEdit && !document.getElementById('vmEditId')?.value && (cfg.list || []).length > 0) {
-                window.editPromoVideoItem(cfg.list[0].id, true);
+            if (!skipAutoEdit && (cfg.list || []).length > 0) {
+                const targetId = cfg.list.some(v => v.id === window.vmActiveTabVideoId)
+                    ? window.vmActiveTabVideoId
+                    : cfg.list[0].id;
+                window.selectVideoStudioTab(targetId);
+            } else {
+                window.renderVideoTabsBar();
+                window.renderActiveVideoStatusDeck();
             }
+
+            window.renderVideoManagerList();
+            window.switchVideoManagerTab(startTab === 'brand' ? 'brand' : 'videos');
             setTimeout(() => {
                 window.updateVideoStudioLivePreview();
                 if (typeof window.syncAllMobileSelectDisplays === 'function') window.syncAllMobileSelectDisplays();
@@ -8296,6 +8567,8 @@ window.rvpBindDirectTap = function(el, onTap) {
 
         window.closeVideoManagerModal = function() {
             window.stopRedStudioAudio();
+            const pv = document.getElementById('vmLivePrevVideo');
+            if (pv) pv.pause();
             document.getElementById('videoManagerOverlay')?.classList.remove('open');
             document.documentElement.classList.remove('studio-modal-lock');
             document.body.classList.remove('studio-modal-lock');
@@ -8309,55 +8582,7 @@ window.rvpBindDirectTap = function(el, onTap) {
         };
 
         window.resetVideoManagerForm = function(defaultPlacement = '') {
-            const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
-            const targetZone = defaultPlacement || window.getSuggestedNextVideoPlacement();
-            const nextNum = (window.promoVideosConfig?.list?.length || 0) + 1;
-
-            setVal('vmEditId', '');
-            setVal('vmVideoPlacement', targetZone);
-            setVal('vmTitle', '');
-            setVal('vmBadge', `Video ${nextNum}`);
-            setVal('vmBadgeIcon', 'live-dot');
-            setVal('vmDefaultQuality', '1080');
-            setVal('vmDesc', '');
-            setVal('vmHighlights', DEFAULT_VIDEO_HIGHLIGHTS.join('\n'));
-            setVal('vmUrl', '');
-            setVal('vmUrl4k', ''); setVal('vmUrl1080', ''); setVal('vmUrl720', ''); setVal('vmUrl480', '');
-            setVal('vmAspect', '9/16');
-            setVal('vmShowcaseSide', 'left');
-            setVal('vmPlayerSize', 'normal');
-            setVal('vmVideoFit', 'cover');
-            setVal('vmVideoPos', 'center center');
-            setVal('vmFrameStyle', 'classic');
-            setVal('vmTitleFont', "'Montserrat', sans-serif");
-            setVal('vmBodyFont', "'Montserrat', sans-serif");
-            setVal('vmTitleSizeD', '26px');
-            setVal('vmTitleSizeM', '17px');
-            setVal('vmBodySize', '13px');
-            setVal('vmTextAlign', 'left');
-            setVal('vmTitleCase', 'uppercase');
-            setVal('vmTitleColorMode', 'auto'); setVal('vmTitleColor', '#d90000');
-            setVal('vmDescColorMode', 'auto'); setVal('vmDescColor', '#55555c');
-            setVal('vmHighColorMode', 'auto'); setVal('vmHighColor', '#0b6e31');
-            setVal('vmBadgeColorMode', 'auto'); setVal('vmBadgeBgColor', '#d90000');
-            setVal('vmLogoMode', 'both');
-            setVal('vmLogoStyle', 'round_title');
-            setVal('vmIntroSec', '2.5');
-            setVal('vmOutroSec', '3');
-            setVal('vmIntroMusic', 'cinema-whoosh');
-            setVal('vmOutroMusic', 'victory-chord');
-            setVal('vmIntroCustomAudio', '');
-            setVal('vmOutroCustomAudio', '');
-            if (document.getElementById('vmFileInput')) document.getElementById('vmFileInput').value = '';
-            if (document.getElementById('vmFormHeading')) document.getElementById('vmFormHeading').innerText = `2. Neues separates Video #${nextNum} anlegen`;
-            document.getElementById('vmEditBanner')?.classList.remove('active');
-            window._vmLastSelectedFile = null;
-            window._vmLastDetectedMeta = null;
-            if (document.getElementById('vmDetectedMetaBox')) document.getElementById('vmDetectedMetaBox').style.display = 'none';
-            window.syncQuickVideoAspectPills();
-            window.toggleCustomVideoAudioFields();
-            window.updateVideoStudioLivePreview();
-            if (typeof window.syncAllMobileSelectDisplays === 'function') window.syncAllMobileSelectDisplays();
+            window.startAddNewPromoVideo(defaultPlacement);
         };
 
         window.resetVideoManagerForm = function() {
@@ -9141,12 +9366,8 @@ window.savePromoVideoItem = async function(silent = false) {
             const highlightsRaw = val('vmHighlights').split('\n').map(s => s.trim()).filter(Boolean);
             const url = val('vmUrl').trim();
 
-            if (!title || !url) {
-                if (!silent) window.showToast('Bitte Überschrift und Video-Datei oder Pfad eingeben.', 'error');
-                return;
-            }
             if (url.startsWith('idb://')) {
-                if (!silent) window.showToast('Lokale Videos werden nicht mehr gespeichert – bitte oben auf „Video auswählen & hochladen“ tippen (läuft dann online auf allen Geräten).', 'error');
+                if (!silent) window.showToast('Lokale Videos werden nicht mehr gespeichert – bitte oben auf „Video auswählen & hochladen“ tippen.', 'error');
                 return;
             }
 
@@ -9155,11 +9376,16 @@ window.savePromoVideoItem = async function(silent = false) {
             window.promoVideosConfig.autoplayMode = val('vmAutoplaySelect', 'muted-auto');
 
             if (!Array.isArray(window.promoVideosConfig.list)) window.promoVideosConfig.list = [];
+            const existing = editId ? window.promoVideosConfig.list.find(v => v.id === editId) : null;
             const newId = editId || ('vid-' + Date.now());
+            const safeTitle = title || existing?.title || `Video ${window.promoVideosConfig.list.length + 1}`;
+            const keepPublished = existing ? (existing.published !== false && !!url) : false;
+
             const rec = {
                 id: newId,
-                placement,
-                title, badge, badgeIcon, defaultQuality, desc,
+                published: keepPublished,
+                placement: placement === 'hidden' ? 'after-hero' : placement,
+                title: safeTitle, badge, badgeIcon, defaultQuality, desc,
                 highlights: highlightsRaw.length > 0 ? highlightsRaw : DEFAULT_VIDEO_HIGHLIGHTS.slice(),
                 url,
                 url4k: val('vmUrl4k').trim(),
@@ -9277,7 +9503,7 @@ window.savePromoVideoItem = async function(silent = false) {
             if (!skipScroll) document.getElementById('vmPaneVideos')?.scrollTo({ top: 150, behavior: 'smooth' });
         };
 
-        window.duplicatePromoVideoItem = async function(id) {
+window.duplicatePromoVideoItem = async function(id) {
             const list = window.promoVideosConfig?.list || [];
             const src = list.find(v => v.id === id);
             if (!src) return;
@@ -9285,14 +9511,16 @@ window.savePromoVideoItem = async function(silent = false) {
             const copy = {
                 ...JSON.parse(JSON.stringify(src)),
                 id: 'vid-' + Date.now(),
+                published: false,
                 placement: nextZone,
-                title: (src.title || 'RED Video') + ` (Nr. ${list.length + 1})`,
+                title: (src.title || 'RED Video') + ` (Kopie ${list.length + 1})`,
                 badge: `Video ${list.length + 1}`
             };
             list.push(copy);
+            window.vmActiveTabVideoId = copy.id;
             await window.persistPromoVideosConfig();
-            window.editPromoVideoItem(copy.id);
-            window.showToast(`Neues separates Video #${list.length} angelegt!`, 'success');
+            window.selectVideoStudioTab(copy.id);
+            window.showToast(`Neuer Tab „Video ${list.length}“ als Entwurf erstellt!`, 'success');
         };
 
         window.movePromoVideoOrder = async function(id, delta) {
@@ -9307,42 +9535,53 @@ window.savePromoVideoItem = async function(silent = false) {
         };
 
         window.deletePromoVideoItem = function(id) {
-            const item = (window.promoVideosConfig?.list || []).find(v => v.id === id);
+            const list = window.promoVideosConfig?.list || [];
+            const idx = list.findIndex(v => v.id === id);
+            const item = idx > -1 ? list[idx] : null;
             if (!item) return;
             window.openRedDeleteConfirm(
-                'Werbevideo löschen?',
-                `Möchten Sie „${item.title}“ wirklich dauerhaft entfernen?`,
+                'Video-Tab löschen?',
+                `Möchten Sie „Video ${idx + 1}: ${item.title}“ wirklich dauerhaft entfernen?`,
                 async () => {
                     if (item.url) window.rvpDeleteFirestoreChunks(item.url);
                     window.promoVideosConfig.list = (window.promoVideosConfig.list || []).filter(v => v.id !== id);
                     window.activePromoVideoIdx = 0;
-                    if (document.getElementById('vmEditId')?.value === id) window.resetVideoManagerForm();
-                    await window.persistPromoVideosConfig();
-                    window.showToast('Werbevideo entfernt.', 'success');
+                    const remaining = window.promoVideosConfig.list;
+                    if (remaining.length > 0) {
+                        const nextTab = remaining[Math.max(0, idx - 1)] || remaining[0];
+                        window.vmActiveTabVideoId = nextTab.id;
+                        await window.persistPromoVideosConfig();
+                        window.selectVideoStudioTab(nextTab.id);
+                    } else {
+                        window.vmActiveTabVideoId = '';
+                        if (document.getElementById('vmEditId')) document.getElementById('vmEditId').value = '';
+                        await window.persistPromoVideosConfig();
+                    }
+                    window.showToast('Video-Tab gelöscht.', 'success');
                 }
             );
         };
 
         window.renderVideoManagerList = function() {
             const listEl = document.getElementById('vmVideosList');
-            const cntEl = document.getElementById('vmVideoCount');
             const list = window.promoVideosConfig?.list || [];
-            if (cntEl) cntEl.innerText = String(list.length);
             if (!listEl) return;
             if (list.length === 0) {
-                listEl.innerHTML = '<div style="text-align:center; padding:14px; font-size:12px; color:var(--text-muted);">Noch keine Werbevideos eingetragen – oben auf „Neues separates Video“ klicken.</div>';
+                listEl.innerHTML = '<div style="text-align:center; padding:14px; font-size:12px; color:var(--text-muted);">Noch keine Videos angelegt.</div>';
                 return;
             }
-            const curEditId = document.getElementById('vmEditId')?.value || '';
+            const curEditId = window.vmActiveTabVideoId || document.getElementById('vmEditId')?.value || '';
+            const zonesClean = (window.RED_VIDEO_ZONES || []).filter(z => z.key !== 'hidden');
             listEl.innerHTML = list.map((v, idx) => {
+                const isLive = v.published !== false && !!String(v.url || '').trim();
                 const qShort = (RVP_QUALITY_META[v.defaultQuality || '1080'] || RVP_QUALITY_META['1080']).short;
-                const vZone = v.placement || 'after-hero';
-                const optsHtml = window.RED_VIDEO_ZONES.map(z => `<option value="${z.key}" ${z.key === vZone ? 'selected' : ''}>${z.label}</option>`).join('');
+                const vZone = (v.placement && v.placement !== 'hidden') ? v.placement : 'after-hero';
+                const optsHtml = zonesClean.map(z => `<option value="${z.key}" ${z.key === vZone ? 'selected' : ''}>${z.label}</option>`).join('');
                 return `
-                    <div class="pm-page-card" style="${v.id === curEditId ? 'border-left-color:#16a34a; background:rgba(22,163,74,0.06);' : ''}">
+                    <div class="pm-page-card" style="${v.id === curEditId ? 'border-left-color:var(--primary-red); background:rgba(217,0,0,0.05);' : ''}">
                         <div class="pm-page-info">
-                            <strong><i class="fa-solid fa-film" style="color:var(--primary-red); margin-right:6px;"></i>Video ${idx + 1}: ${window.escHtml(v.title)}</strong>
-                            <span>${window.escHtml(v.badge || 'Video')} • ${qShort} • ${window.escHtml(v.aspect || '9/16')}</span>
+                            <strong><span class="vm-vtab-dot ${isLive ? '' : 'is-draft'}" style="display:inline-block; margin-right:6px;"></span>Video ${idx + 1}: ${window.escHtml(v.title || 'Ohne Titel')}</strong>
+                            <span>${isLive ? '🟢 Veröffentlicht' : '🟠 Ausgeblendet'} • ${qShort} • ${window.escHtml(v.aspect || '9/16')}</span>
                             <div class="vm-card-pos-row">
                                 <select class="form-control vm-card-pos-select" onchange="window.changeVideoPlacementQuick('${v.id}', this.value)" title="Position dieses Videos sofort ändern">
                                     ${optsHtml}
@@ -9350,10 +9589,8 @@ window.savePromoVideoItem = async function(silent = false) {
                             </div>
                         </div>
                         <div class="pm-page-actions">
-                            ${idx > 0 ? `<button type="button" class="apt-btn" onclick="window.movePromoVideoOrder('${v.id}', -1)" title="Nach oben"><i class="fa-solid fa-arrow-up"></i></button>` : ''}
-                            ${idx < list.length - 1 ? `<button type="button" class="apt-btn" onclick="window.movePromoVideoOrder('${v.id}', 1)" title="Nach unten"><i class="fa-solid fa-arrow-down"></i></button>` : ''}
-                            <button type="button" class="apt-btn" onclick="window.duplicatePromoVideoItem('${v.id}')" title="Als weiteres separates Video duplizieren"><i class="fa-regular fa-copy"></i></button>
-                            <button type="button" class="apt-btn edit" onclick="window.editPromoVideoItem('${v.id}')" title="Bearbeiten"><i class="fa-solid fa-pen"></i></button>
+                            <button type="button" class="apt-btn" onclick="window.toggleActiveVideoPublished('${v.id}')" title="${isLive ? 'Ausblenden' : 'Veröffentlichen'}"><i class="fa-solid ${isLive ? 'fa-eye-slash' : 'fa-globe'}" style="color:${isLive ? '#d97706' : '#16a34a'};"></i></button>
+                            <button type="button" class="apt-btn edit" onclick="window.selectVideoStudioTab('${v.id}')" title="Tab öffnen"><i class="fa-solid fa-pen"></i></button>
                             <button type="button" class="apt-btn delete" onclick="window.deletePromoVideoItem('${v.id}')" title="Löschen"><i class="fa-solid fa-trash"></i></button>
                         </div>
                     </div>
